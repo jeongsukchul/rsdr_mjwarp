@@ -67,3 +67,14 @@
 - 단위 테스트 18개 + JAX parity: 같은 배치로 한 스텝 최대 상대오차 6.4e-6, 30 step replay 2.8e-5, η·KL bound·ridge 동일, 성공/실패 분기 차이 0.
 - toy 수렴(256² 격자 TV, `docs/reports/gmmvi_toy.json`): cartpole_like β=−10 JAX 0.010 / 이식본 0.016±0.011, 그 외 동급. 원본 특성: ring3 β=−10 + mixture 샘플링에서 원본·이식본 모두 실패(TV 0.996 / 0.71) — 샘플을 못 받는 성분이 tanh 포화 경계로 밀려남.
 - 원본 특성 재현: 느슨한 KL bound에서 첫 bisection이 η=e⁵에서 멈춤(절대 폭 0.1 조건), 실패 시 ridge가 오히려 1e-6으로 줄어듦(옵션으로 수정 가능).
+
+## 8. mjlab RSDR sanity run (46 iteration, seed 0, GPU을 JAX 기준선과 공유)
+| 같은 예산 (46 iteration = 45.2M step) | mean | CVaR10 | min |
+|---|---:|---:|---:|
+| mjlab RSDR (β=−10) | 608.5 | 407.5 | 239.3 |
+| JAX RSDR (gmmppo β=−10), 첫 epoch 평가 | 710.2 | 505.0 | 329.6 |
+| JAX UDR (ppo), 첫 epoch 평가 | 734.9 | 490.9 | 318.0 |
+- 파이프라인(ξ 스케줄, GMMVI 업데이트, 평가, checkpoint) 정상. 학습 전 정책: mean 47.5.
+- 같은 예산에서 이식본이 약 100점 낮음(seed 1개). 후보 원인: PPO 구현 차이(원본 tanh-Gaussian·상태 의존 std, minibatch마다 GAE 재계산). 3 seed 본 실험 후 판단하고, 필요하면 RSL-RL 설정만으로 가능한 `HeteroscedasticGaussianDistribution`(상태 의존 std) / `BetaDistribution`(유계 action) ablation.
+- 원본 JAX에서 UDR·RSDR 모두 학습이 진행될수록 CVaR10/min이 떨어짐(seed 0: UDR CVaR10 491 → 310). 최종값과 함께 학습 곡선을 보고할 것.
+- GPU 공유 상태라 시간 값(iteration 23–70 s, 평가 242–344 s)은 기록용이 아님.
