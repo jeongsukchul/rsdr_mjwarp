@@ -54,14 +54,16 @@
 - 제안 허용 오차(테스트로 고정, `tests/gpu/test_physics_parity.py`): 한계 미접촉 한 스텝 1e-5, 한계 한 스텝 ≤ 1.5 × max(원본 backend 편차, 1e-3), open-loop ≤ 2 × max(원본 backend 편차, 1e-4).
 
 ## 6. 처리량 (random action, steady-state, `docs/reports/bench_rollout_*.json`)
-| world | parity env-steps/s | native env-steps/s (physics) |
-|---:|---:|---:|
-| 1 | 292 | 238 (1,190) |
-| 256 | 67,174 | 56,897 (284,486) |
-| 1024 | 249,104 | 227,470 (1,137,352) |
-| 4096 | 817,301 | 834,007 (4,170,034) |
-- step당 약 4 ms로 world 수와 거의 무관(Python/launch 지배). ξ 전체 쓰기 0.23 ms, + set_const(ALL) 6.7 ms.
-- 이 측정은 solver 경고 출력을 끄기 전이며 GPU가 비어 있을 때 측정. JAX 기준선 종료 후 재측정 예정.
+| world | parity env-steps/s (경고 출력 끈 뒤) | parity (끄기 전) | native env-steps/s (physics), 끄기 전 |
+|---:|---:|---:|---:|
+| 1 | 361 | 292 | 238 (1,190) |
+| 256 | 89,107 | 67,174 | 56,897 (284,486) |
+| 1024 | 358,063 | 249,104 | 227,470 (1,137,352) |
+| 4096 | 1,379,666 | 817,301 | 834,007 (4,170,034) |
+- 1000 step 측정, 실행 전체 wall-clock은 3.3–3.9 s(생성 0.1–0.7 s, warm-up 0.3 s 포함). step당 약 2.8 ms로 world 수와 거의 무관(Python/launch 지배).
+- ξ 전체 쓰기 0.17 ms, + set_const(ALL) 4.2 ms (경고 출력 끈 뒤).
+- native 열은 경고를 끄기 전 측정(native task는 solver 반복이 충분해 경고가 거의 없음).
+- 학습 중 처리량은 Phase 1 보고서(`phase1_cartpole.md`) 참고.
 
 ## 7. Phase 1 A (GMMVI) 중간 결과
 - 단위 테스트 18개 + JAX parity: 같은 배치로 한 스텝 최대 상대오차 6.4e-6, 30 step replay 2.8e-5, η·KL bound·ridge 동일, 성공/실패 분기 차이 0.

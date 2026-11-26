@@ -20,19 +20,21 @@ from rsdr_mjwarp.evaluation.metrics import reference_grid, summarize
 
 METHODS = {"nodr": ("ppo_nodr", "NODR"), "udr": ("ppo", "UDR"), "rsdr": ("gmmppo/beta=-10", "GMM")}
 LOW, HIGH, G = (0.01, -12.0), (30.0, 0.0), 64
+STEPS_PER_ITER = 1024 * 960  # both frameworks: 1024 envs x 960 steps per iteration
+FINAL_ITER = 414  # runs that have not reached this evaluation are skipped (still training)
 
 
 def _num(p: Path) -> int:
   return int(re.findall(r"(\d+)\.np[yz]$", p.name)[0])
 
 
-def jax_runs(root: Path, method: str) -> dict[int, dict]:
+def jax_runs(root: Path, method: str, final_iter: int) -> dict[int, dict]:
   policy, tag = METHODS[method]
   out = {}
   for seed_dir in sorted((root / "logs" / "CartpoleSwingup").glob("*")):
     d = seed_dir / policy / "results" / tag
     files = sorted(d.glob("rewards_*.npy"), key=_num)
-    if not files:
+    if not files or _num(files[-1]) < final_iter * STEPS_PER_ITER:
       continue
     run = {"per_xi": np.load(files[-1]).astype(np.float64), "curve": [(_num(f), summarize(np.load(f))) for f in files]}
     samples = sorted(d.glob("samples_in_sampler_*.npy"), key=_num)
@@ -42,12 +44,12 @@ def jax_runs(root: Path, method: str) -> dict[int, dict]:
   return out
 
 
-def mjlab_runs(root: Path, method: str) -> dict[int, dict]:
+def mjlab_runs(root: Path, method: str, final_iter: int) -> dict[int, dict]:
   out = {}
   for run_dir in sorted(root.glob(f"*/*_{method}_s*")):
     seed = int(re.findall(rf"_{method}_s(\d+)$", run_dir.name)[0])
     files = sorted((run_dir / "eval").glob("eval_*.npz"), key=_num)
-    if not files:
+    if not files or _num(files[-1]) < final_iter:
       continue
     with np.load(files[-1]) as f:
       run = {"per_xi": f["returns"].mean(0).astype(np.float64), "returns": f["returns"]}
@@ -56,7 +58,7 @@ def mjlab_runs(root: Path, method: str) -> dict[int, dict]:
     run["curve"] = []
     for p in files:
       with np.load(p) as f:
-        run["curve"].append((_num(p), summarize(f["returns"].mean(0))))
+        run["curve"].append((_num(p) * STEPS_PER_ITER, summarize(f["returns"].mean(0))))
     out[seed] = run
   return out
 
@@ -88,10 +90,11 @@ def main():
   ap.add_argument("--jax-root", default="runs/jax_reference")
   ap.add_argument("--mjlab-root", default="runs/mjlab")
   ap.add_argument("--out", default="docs/reports/phase1_cartpole")
+  ap.add_argument("--final-iter", type=int, default=FINAL_ITER, help="skip runs without this evaluation")
   args = ap.parse_args()
   runs = {
-    "jax": {m: jax_runs(Path(args.jax_root), m) for m in METHODS},
-    "mjlab": {m: mjlab_runs(Path(args.mjlab_root), m) for m in METHODS},
+    "jax": {m: jax_runs(Path(args.jax_root), m, args.final_iter) for m in METHODS},
+    "mjlab": {m: mjlab_runs(Path(args.mjlab_root), m, args.final_iter) for m in METHODS},
   }
   grid = reference_grid(G * G, LOW, HIGH)
   report = {"grid_check": bool(np.allclose(grid[1], [LOW[0] + 1.5 * (HIGH[0] - LOW[0]) / G, LOW[1] + 0.5 * (HIGH[1] - LOW[1]) / G]))}
@@ -103,6 +106,15 @@ def main():
       stats = [summarize(r["per_xi"]) for r in seeds.values()]
       report[f"{fw}/{m}"] = {k: agg(s[k] for s in stats) for k in ("mean", "cvar10", "min", "iqm")}
       report[f"{fw}/{m}"]["seeds"] = sorted(seeds)
+      report[f"{fw}/{m}"]["per_seed"] = {
+        str(sd): {k: summarize(r["per_xi"])[k] for k in ("mean", "cvar10", "min")} for sd, r in sorted(seeds.items())
+      }
+      # Learning curve: seed mean of each statistic at env steps evaluated by every seed.
+      steps = sorted(set.intersection(*[{st for st, _ in r["curve"]} for r in seeds.values()]))
+      report[f"{fw}/{m}"]["curve"] = {
+        str(st): {k: float(np.mean([dict(r["curve"])[st][k] for r in seeds.values()])) for k in ("mean", "cvar10", "min")}
+        for st in steps
+      }
       heat[(fw, m)] = np.mean([r["per_xi"] for r in seeds.values()], axis=0)
 
   # Heatmap agreement per method.
