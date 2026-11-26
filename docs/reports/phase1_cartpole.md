@@ -104,6 +104,15 @@ mjlab 수집 1 step(1024 env) 분해(각 부분 뒤 동기화):
 - 물리 자체는 JAX 수집 전체(0.37 ms/step, 정책 포함)와 비슷한 수준. 차이는 mjlab manager(관측·reward·종료·reset·history)와 RSL-RL 단계별 torch 연산이 kernel 수백 개로 나뉘어 Python에서 하나씩 launch되는 데서 생김. JAX는 rollout 960 step 전체가 XLA `scan` 하나로 compile됨.
 - 같은 이유로 world 수를 늘려도 step 시간이 거의 같음(random action 벤치 1024 → 4096 world: 2.9 → 3.0 ms/step).
 - PPO update도 eager torch라 minibatch step당 6.0 ms(JAX 4.1 ms).
+- GMMVI update 단독(1024 샘플, 20 성분, β=−10, cartpole 형태 toy target, 414 update, `scripts/bench_gmmvi.py`·`tools/jax_reference/bench_gmmvi_jax.py`; GPU는 진행 중인 학습과 공유):
+  | | update 1회 중앙값 | 414회 합 |
+  |---|---:|---:|
+  | JAX 원본, GPU(jit) | 4.9 ms | 2.0 s |
+  | 이식본, CPU(학습 설정) | 8.0 ms | 3.3 s |
+  | 이식본, GPU | 14.8 ms (p90 45 ms) | 6.1 s |
+  | JAX 원본, CPU | 214 ms | 89 s |
+  → 실행 1회(약 3,200 s)의 0.1% 수준이라 학습 시간 차이와 무관. 이식본은 작은 행렬(2차원, 20 성분)이라 GPU보다 CPU가 빠름.
+- PPO update 차이(1.5×)는 대부분 계산량 자체(critic 5×256, minibatch 30,720, 512 step). 같은 크기 MLP로 512 step만 재면 3.75 s(FP32) / 3.40 s(TF32), GPU 공유 상태 → TF32로 10% 정도만 줄어 주원인이 아님.
 - 동시에 학습 3개를 돌려도 총 처리량이 같았음(20.7 s/iteration). CUDA context 간 time-slicing 때문으로 보임.
 
 ## 7. 알려진 사소한 문제
