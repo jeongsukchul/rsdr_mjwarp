@@ -47,4 +47,5 @@ testpaths = ["tests"]
 markers = [
   "gpu: needs a CUDA GPU and mjlab/MuJoCo Warp",
   "jax_fixture: needs fixtures generated from the JAX reference (tools/jax_reference)",
+  "slow: long-running (minutes)",
 ]
