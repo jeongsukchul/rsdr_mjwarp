@@ -59,13 +59,23 @@ class RsdrRunner(MjlabOnPolicyRunner):
 
     def update_with_sampler() -> dict[str, float]:
       losses = ppo_update()
-      losses.update(self.rsdr_env.end_iteration())
+      stats = self.rsdr_env.end_iteration()
       it = self.rsdr_env.iteration
       if self.rsdr_cfg.eval_interval > 0 and it % self.rsdr_cfg.eval_interval == 0:
-        losses.update({f"eval/{k}": v for k, v in self.evaluate(tag=str(it)).items()})
+        stats.update({f"eval/{k}": v for k, v in self.evaluate(tag=str(it)).items()})
+      self._log_rsdr(stats)
       return losses
 
     self.alg.update = update_with_sampler
+
+  def _log_rsdr(self, stats: dict[str, float]) -> None:
+    """Hand RSDR scalars to RSL-RL's logger as one episode-info entry of this iteration.
+
+    Keys containing "/" are written under their own name (rsdr/*, gmm/*, eval/*) and
+    printed with the episode extras, instead of being reported as losses.
+    """
+    if self.logger.writer is not None:
+      self.logger.ep_extras.append({k: torch.tensor(float(v)) for k, v in stats.items()})
 
   def learn(self, num_learning_iterations: int, init_at_random_ep_len: bool = False) -> None:
     # mjlab's train script asks for random initial episode lengths; RSDR decides.
@@ -82,7 +92,7 @@ class RsdrRunner(MjlabOnPolicyRunner):
       c = self.rsdr_cfg
       self._evaluator = GridEvaluator(
         self.env.unwrapped.cfg, self._eval_adapter_cls(), c.set_const_mode, c.eval_grid_size,
-        c.eval_num_seeds, c.eval_seed, str(self.env.device),
+        c.eval_num_seeds, c.eval_seed, str(self.env.device), seed_batch=c.eval_seed_batch,
       )
     policy = self.get_inference_policy(device=str(self.env.device))
     returns, stats = self._evaluator.evaluate(policy)

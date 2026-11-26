@@ -51,6 +51,9 @@ class RsdrVecEnv:
     self._pending_gen = self._gen.clone()
     self._finished: list[tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = []
     self._num_finished = 0
+    # Non-finite rewards/observations seen since the last iteration, accumulated on the
+    # device without a host sync (replaces RSL-RL's per-step check_nan when it is off).
+    self._nonfinite = torch.zeros((), dtype=torch.bool, device=self.device)
 
     xi, aux = self._draw(self.num_envs)
     self.state.apply_now(u, xi, self._all)
@@ -95,6 +98,9 @@ class RsdrVecEnv:
     per_episode = self.rsdr_cfg.schedule == "per_episode"
     xi_before = self.state.active_xi.clone() if per_episode else None
     obs, rew, dones, extras = self.env.step(actions)
+    self._nonfinite |= ~torch.isfinite(rew).all()
+    for value in obs.values():
+      self._nonfinite |= ~torch.isfinite(value).all()
     self.score.add(rew / self.factor)
     if per_episode:
       done_ids = dones.nonzero(as_tuple=False).flatten()
@@ -128,6 +134,8 @@ class RsdrVecEnv:
 
   def end_iteration(self) -> dict[str, float]:
     """Sampler update after the PPO update; returns scalars for the RSL-RL log."""
+    if bool(self._nonfinite):
+      raise ValueError(f"non-finite reward or observation during RSDR iteration {self.iteration}")
     self.iteration += 1
     if self.rsdr_cfg.schedule == "per_iteration":
       xi, scores, aux = self.state.active_xi.clone(), self.score.value(), self._aux.clone()

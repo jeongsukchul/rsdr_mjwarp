@@ -25,7 +25,9 @@ _QVEL_HISTORY = 4
 
 
 def _with_rsdr(base, rsdr: RsdrCfg) -> RsdrRunnerCfg:
-  return RsdrRunnerCfg(**{f.name: getattr(base, f.name) for f in fields(base)}, rsdr=rsdr)
+  # RSL-RL's per-step NaN check syncs the host every step; RsdrVecEnv checks once per
+  # iteration instead (training-speed settings only, no effect on the learning numbers).
+  return RsdrRunnerCfg(**{f.name: getattr(base, f.name) for f in fields(base)}, rsdr=rsdr, check_for_nan=False)
 
 
 def rsdr_cartpole_swingup_env_cfg(play: bool = False):
@@ -44,6 +46,7 @@ def rsdr_cartpole_swingup_runner_cfg() -> RsdrRunnerCfg:
     set_const_mode="consistent",
     init_at_random_ep_len=True,
     eval_interval=50,
+    eval_seed_batch=10,
   )
   return _with_rsdr(cfg, rsdr)
 
@@ -107,5 +110,6 @@ def rsdr_cartpole_parity_runner_cfg() -> RsdrRunnerCfg:
     ppo_reward_scale=10.0,  # brax reward_scaling
     init_at_random_ep_len=False,
     eval_interval=46,
+    eval_seed_batch=10,
   )
   return _with_rsdr(cfg, rsdr)
