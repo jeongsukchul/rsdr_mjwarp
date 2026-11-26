@@ -1,0 +1,25 @@
+{
+ "note": "original JAX code with profile_training_cost=true (ordered device callbacks at rollout/update boundaries), seed 0, 92 iterations, RTX 3090 alone; command: tools/jax_reference/run_cartpole_baselines.sh num_timesteps=90439680 num_evals=2 profile_training_cost=true",
+ "runs": [
+  {
+   "method": "GMMVI",
+   "iterations": 92,
+   "env_transitions": 90439680,
+   "rollout_s_total": 32.4355884520337,
+   "update_s_total": 190.69923043064773,
+   "rollout_s_per_iter": 0.3525607440438446,
+   "update_s_per_iter": 2.072817722072258,
+   "total_wallclock_s": 343.5299366209656
+  },
+  {
+   "method": "UDR",
+   "iterations": 92,
+   "env_transitions": 90439680,
+   "rollout_s_total": 32.77384874783456,
+   "update_s_total": 192.4250154113397,
+   "rollout_s_per_iter": 0.35623748638950614,
+   "update_s_per_iter": 2.0915762544710836,
+   "total_wallclock_s": 286.90486015565693
+  }
+ ]
+}

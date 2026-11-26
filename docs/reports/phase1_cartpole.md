@@ -70,13 +70,41 @@ GMMVI 진단(mjlab RSDR seed 0, iteration 1 / 46 / 92 / 184 / 276 / 414):
 - 첫 iteration의 KL 2.55는 학습 전 J가 거의 0이라 target이 평평할 때 초기 GMM(prior 0.1)이 좁기 때문. 이후 uniform에 가깝게 퍼졌다가, 정책이 좋아지면서 무거운 pole 쪽으로 질량이 이동.
 - jax_compat 모드라 set_const 호출 0회(의도대로).
 
-## 6. 시간 (실측)
-| | 실행 1회 wall-clock | 학습 steady-state | 비고 |
-|---|---:|---:|---|
-| mjlab (RTX 3090 단독) | 3,219–3,244 s | 140k env-step/s (iteration 7.05 s = 수집 3.98 s + 학습 3.05 s) | 평가 1회 30.5 s × 10 포함 |
-| JAX 원본 | 1,148–1,517 s | 391k env-step/s (training/sps 중앙값, 305k–418k) | seed 0은 일부 시간 GPU 공유 |
-- mjlab 수집 단계만 247k env-step/s(random action 벤치 358k보다 낮음: 정책 추론·RSL-RL storage 비용). 학습 단계는 512 minibatch step을 3.05 s에 처리.
-- 동시에 학습 3개를 돌려도 총 처리량이 같아(20.7 s/iteration) 순차 실행.
+## 6. 시간 (실측, RTX 3090 단독)
+실행 1회 wall-clock (414 iteration = 407M step, 평가 10회 포함):
+| | NoDR | UDR | RSDR |
+|---|---:|---:|---:|
+| JAX 원본 (seed 1–2) | 1,148 s | 1,155–1,156 s | 1,330–1,336 s |
+| mjlab | 3,244 s | 3,220 s | 3,219 s |
+| 배율 | 2.8× | 2.8× | 2.4× |
+- JAX seed 0은 일부 시간 다른 실행과 GPU를 공유해 제외(1,203 / 1,297 / 1,517 s).
+- JAX RSDR이 UDR보다 ~175 s 긴 것은 평가 때 sampler heatmap 그리기 등 학습 밖 작업 때문(학습 시간 자체는 동일). mjlab은 세 방법이 같음.
+
+iteration 1회(983,040 env step) 분해. JAX는 원본의 `profile_training_cost=true`(92 iteration, `profile_training_jax.json`), mjlab은 `scripts/profile_training.py`(`profile_training_mjlab.json`)와 학습 로그 중앙값:
+| | JAX | mjlab | 배율 |
+|---|---:|---:|---:|
+| 수집(rollout, 960 step) | 0.36 s | 3.98 s | 11× |
+| PPO update(16 epoch × 32 minibatch = 512 step) | 2.09 s | 3.05 s | 1.5× |
+| sampler update + 새 ξ | (update 안, 차이 없음) | 0.01 s | — |
+| iteration 합 | 2.45 s | 7.05 s | 2.9× |
+| 평가 1회(64×64 × 10 seed) | 약 7–11 s | 30.6 s | 약 3–4× |
+| 시작(생성·compile·초기 평가) | 30 s (RSDR 54 s) | 약 10 s + 초기 평가 30 s | — |
+
+mjlab 수집 1 step(1024 env) 분해(각 부분 뒤 동기화):
+| 부분 | ms/step |
+|---|---:|
+| mjlab `env.step` 전체 | 2.70 |
+|  └ 그중 물리(`sim.step`, CUDA graph) | 0.23 |
+|  └ 그중 RSDR wrapper 추가분 | 0.05 |
+| 정책 `alg.act` | 0.72 |
+| RSL-RL `check_nan` | 0.24 |
+| RSL-RL storage `process_env_step` | 0.18 |
+| 합 | 약 3.9 |
+- env step당 CUDA kernel 392개, GPU가 실제로 일하는 시간은 1.0 ms/step → 약 75%가 Python/kernel launch 대기. 동기화 유무와 관계없이 같은 시간이 걸림(CPU 쪽 launch가 병목).
+- 물리 자체는 JAX 수집 전체(0.37 ms/step, 정책 포함)와 비슷한 수준. 차이는 mjlab manager(관측·reward·종료·reset·history)와 RSL-RL 단계별 torch 연산이 kernel 수백 개로 나뉘어 Python에서 하나씩 launch되는 데서 생김. JAX는 rollout 960 step 전체가 XLA `scan` 하나로 compile됨.
+- 같은 이유로 world 수를 늘려도 step 시간이 거의 같음(random action 벤치 1024 → 4096 world: 2.9 → 3.0 ms/step).
+- PPO update도 eager torch라 minibatch step당 6.0 ms(JAX 4.1 ms).
+- 동시에 학습 3개를 돌려도 총 처리량이 같았음(20.7 s/iteration). CUDA context 간 time-slicing 때문으로 보임.
 
 ## 7. 알려진 사소한 문제
 - RSDR·평가 통계가 RSL-RL logger의 loss dict로 전달되어 tensorboard 태그가 `Loss/gmm/*`, `Loss/eval/*`, `Loss/rsdr/*`로 기록됨(콘솔에도 "Mean ... loss"). 값은 정확함. 큐가 끝난 뒤 RSL-RL을 바꾸지 않는 방식(runner의 writer에 직접 기록)으로 정리 예정. 실행 중에 코드를 바꾸면 seed 간 조건이 달라지므로 보류.
