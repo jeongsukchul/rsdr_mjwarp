@@ -1,0 +1,114 @@
+"""RsdrRunner: mjlab's OnPolicyRunner plus the RSDR sampler and grid evaluation.
+
+The RSL-RL training loop is not copied or patched. The runner wraps the env in
+RsdrVecEnv and shadows ``self.alg.update`` on this instance only, so every iteration is
+  rollout (xi fixed) -> PPO update -> sampler update + new xi -> [grid evaluation] -> log.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import fields
+
+import numpy as np
+import torch
+from mjlab.rl import MjlabOnPolicyRunner
+
+from rsdr_mjwarp.attach.adapters import ADAPTERS
+from rsdr_mjwarp.rl.config import RsdrCfg
+from rsdr_mjwarp.rl.vecenv import RsdrVecEnv
+from rsdr_mjwarp.samplers.base import NominalSampler, RiskSensitiveGMMVI, UniformSampler
+from rsdr_mjwarp.samplers.gmmvi.sampler import GMMVIConfig
+
+
+def make_sampler(cfg: RsdrCfg, domain):
+  if cfg.sampler == "gmmvi":
+    gcfg = GMMVIConfig(
+      num_components=cfg.gmmvi_num_components,
+      prior_scale=cfg.gmmvi_prior_scale,
+      device=cfg.gmmvi_device,
+      dtype=cfg.gmmvi_dtype,
+    )
+    return RiskSensitiveGMMVI(domain, cfg.beta, gcfg, seed=cfg.sampler_seed)
+  if cfg.sampler == "uniform":
+    return UniformSampler(domain, seed=cfg.sampler_seed)
+  if cfg.sampler == "nominal":
+    return NominalSampler(domain)
+  raise ValueError(f"unknown sampler {cfg.sampler!r}")
+
+
+def _rsdr_cfg(train_cfg: dict) -> RsdrCfg:
+  raw = train_cfg.pop("rsdr", None) or {}
+  known = {f.name for f in fields(RsdrCfg)}
+  return RsdrCfg(**{k: v for k, v in raw.items() if k in known})
+
+
+class RsdrRunner(MjlabOnPolicyRunner):
+  def __init__(self, env, train_cfg: dict, log_dir: str | None = None, device: str = "cpu", **kwargs):
+    self.rsdr_cfg = _rsdr_cfg(train_cfg)
+    adapter = ADAPTERS[self.rsdr_cfg.adapter]()
+    sampler = make_sampler(self.rsdr_cfg, adapter.domain)
+    rsdr_env = RsdrVecEnv(env, self.rsdr_cfg, sampler, adapter)
+    super().__init__(rsdr_env, train_cfg, log_dir, device, **kwargs)
+    self.rsdr_env = rsdr_env
+    self._eval_adapter_cls = ADAPTERS[self.rsdr_cfg.adapter]
+    self._evaluator = None
+    self.eval_history: list[dict] = []
+    ppo_update = self.alg.update
+
+    def update_with_sampler() -> dict[str, float]:
+      losses = ppo_update()
+      losses.update(self.rsdr_env.end_iteration())
+      it = self.rsdr_env.iteration
+      if self.rsdr_cfg.eval_interval > 0 and it % self.rsdr_cfg.eval_interval == 0:
+        losses.update({f"eval/{k}": v for k, v in self.evaluate(tag=str(it)).items()})
+      return losses
+
+    self.alg.update = update_with_sampler
+
+  def learn(self, num_learning_iterations: int, init_at_random_ep_len: bool = False) -> None:
+    # mjlab's train script asks for random initial episode lengths; RSDR decides.
+    if self.rsdr_cfg.eval_at_start and self.rsdr_env.iteration == 0 and self.rsdr_cfg.eval_interval > 0:
+      self.evaluate(tag="0")
+    super().learn(num_learning_iterations, init_at_random_ep_len=self.rsdr_cfg.init_at_random_ep_len)
+    if self.rsdr_cfg.eval_interval > 0 and self.rsdr_env.iteration % self.rsdr_cfg.eval_interval != 0:
+      self.evaluate(tag=str(self.rsdr_env.iteration))
+
+  def evaluate(self, tag: str) -> dict[str, float]:
+    if self._evaluator is None:
+      from rsdr_mjwarp.evaluation.evaluator import GridEvaluator
+
+      c = self.rsdr_cfg
+      self._evaluator = GridEvaluator(
+        self.env.unwrapped.cfg, self._eval_adapter_cls(), c.set_const_mode, c.eval_grid_size,
+        c.eval_num_seeds, c.eval_seed, str(self.env.device),
+      )
+    policy = self.get_inference_policy(device=str(self.env.device))
+    returns, stats = self._evaluator.evaluate(policy)
+    self.alg.train_mode()
+    stats = {"iteration": float(self.rsdr_env.iteration), **stats}
+    self.eval_history.append(stats)
+    if self.logger.log_dir is not None:
+      out = os.path.join(self.logger.log_dir, "eval")
+      os.makedirs(out, exist_ok=True)
+      extra = {}
+      sampler = self.rsdr_env.sampler
+      if hasattr(sampler, "log_density"):
+        extra["sampler_log_density"] = sampler.log_density(torch.as_tensor(self._evaluator.grid)).cpu().numpy()
+      np.savez_compressed(
+        os.path.join(out, f"eval_{tag}.npz"), returns=returns, grid=self._evaluator.grid, **extra
+      )
+      with open(os.path.join(out, "summary.jsonl"), "a") as f:
+        f.write(json.dumps({"tag": tag, **stats}) + "\n")
+    print(f"[RSDR eval {tag}] " + " ".join(f"{k}={v:.2f}" for k, v in stats.items() if k in ("mean", "cvar10", "min", "eval_seconds")))
+    return stats
+
+  def save(self, path: str, infos=None) -> None:
+    super().save(path, {**(infos or {}), "rsdr": self.rsdr_env.state_dict()})
+
+  def load(self, path: str, load_cfg: dict | None = None, strict: bool = True, map_location: str | None = None) -> dict:
+    infos = super().load(path, load_cfg, strict, map_location)
+    if infos and "rsdr" in infos:
+      self.rsdr_env.load_state_dict(infos["rsdr"])
+    return infos

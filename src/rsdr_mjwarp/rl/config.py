@@ -1,0 +1,41 @@
+"""RSDR settings, carried inside the RSL-RL runner cfg so mjlab's CLI can override them
+(e.g. ``--agent.rsdr.beta -10``)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Literal
+
+from mjlab.rl import RslRlOnPolicyRunnerCfg
+
+
+@dataclass
+class RsdrCfg:
+  adapter: str = "cartpole"
+  sampler: Literal["gmmvi", "uniform", "nominal"] = "gmmvi"
+  beta: float = -10.0
+  # per_iteration: new xi for every env after each PPO update, applied immediately
+  #   (reference semantics). per_episode: xi queued per env, applied at its next reset.
+  schedule: Literal["per_iteration", "per_episode"] = "per_iteration"
+  set_const_mode: Literal["jax_compat", "consistent"] = "jax_compat"
+  ppo_reward_scale: float = 1.0  # brax reward_scaling (10 in the reference)
+  sampler_reward_scale: float = 1.0  # reward_scale_for_sampler
+  # per_episode: sampler update once this many episodes drawn from the current
+  # sampler state have finished.
+  per_episode_batch: int = 1024
+  init_at_random_ep_len: bool = False  # the reference keeps all envs in lockstep
+  sampler_seed: int = 0
+  gmmvi_prior_scale: float = 0.1
+  gmmvi_num_components: int = 20
+  gmmvi_device: str = "cpu"
+  gmmvi_dtype: str = "float32"
+  eval_interval: int = 46  # iterations between grid evaluations (0 disables)
+  eval_grid_size: int = 64
+  eval_num_seeds: int = 10
+  eval_seed: int = 0
+  eval_at_start: bool = True
+
+
+@dataclass
+class RsdrRunnerCfg(RslRlOnPolicyRunnerCfg):
+  rsdr: RsdrCfg = field(default_factory=RsdrCfg)

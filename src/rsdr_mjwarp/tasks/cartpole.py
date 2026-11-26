@@ -9,11 +9,13 @@ Rsdr-Cartpole-Swingup-Parity  cfg values aligned with the JAX reference
 from __future__ import annotations
 
 import math
+from dataclasses import fields
 
 from mjlab.tasks.cartpole.cartpole_env_cfg import cartpole_ppo_runner_cfg, cartpole_swingup_env_cfg
 
 from rsdr_mjwarp.attach.adapters.cartpole import CartpoleDynamicsAdapter
 from rsdr_mjwarp.attach.terms import attach_rsdr
+from rsdr_mjwarp.rl.config import RsdrCfg, RsdrRunnerCfg
 
 # Reference reset noise is N(0, 0.01^2) on slider, hinge and both velocities; mjlab's
 # reset term samples uniformly, so use the uniform range with the same std.
@@ -22,8 +24,28 @@ _RESET_HALF_RANGE = 0.01 * math.sqrt(3.0)
 _QVEL_HISTORY = 4
 
 
+def _with_rsdr(base, rsdr: RsdrCfg) -> RsdrRunnerCfg:
+  return RsdrRunnerCfg(**{f.name: getattr(base, f.name) for f in fields(base)}, rsdr=rsdr)
+
+
 def rsdr_cartpole_swingup_env_cfg(play: bool = False):
-  return attach_rsdr(cartpole_swingup_env_cfg(play=play), CartpoleDynamicsAdapter())
+  cfg = attach_rsdr(cartpole_swingup_env_cfg(play=play), CartpoleDynamicsAdapter())
+  cfg.scene.num_envs = 1 if play else 4096
+  return cfg
+
+
+def rsdr_cartpole_swingup_runner_cfg() -> RsdrRunnerCfg:
+  """mjlab's own PPO settings; xi per episode, physically consistent set_const."""
+  cfg = cartpole_ppo_runner_cfg()
+  cfg.experiment_name = "rsdr_cartpole_swingup"
+  cfg.logger = "tensorboard"
+  rsdr = RsdrCfg(
+    schedule="per_episode",
+    set_const_mode="consistent",
+    init_at_random_ep_len=True,
+    eval_interval=50,
+  )
+  return _with_rsdr(cfg, rsdr)
 
 
 def rsdr_cartpole_parity_env_cfg(play: bool = False):
@@ -46,10 +68,11 @@ def rsdr_cartpole_parity_env_cfg(play: bool = False):
   for name in ("reset_slider", "reset_hinge"):
     cfg.events[name].params["position_range"] = (-_RESET_HALF_RANGE, _RESET_HALF_RANGE)
     cfg.events[name].params["velocity_range"] = (-_RESET_HALF_RANGE, _RESET_HALF_RANGE)
+  cfg.scene.num_envs = 1 if play else 1024
   return attach_rsdr(cfg, CartpoleDynamicsAdapter())
 
 
-def rsdr_cartpole_parity_runner_cfg():
+def rsdr_cartpole_parity_runner_cfg() -> RsdrRunnerCfg:
   """brax PPO settings of the reference (dm_control_training_config.py) in RSL-RL terms."""
   cfg = cartpole_ppo_runner_cfg()
   cfg.experiment_name = "rsdr_cartpole_parity"
@@ -78,4 +101,11 @@ def rsdr_cartpole_parity_runner_cfg():
   alg.use_clipped_value_loss = False
   alg.max_grad_norm = 1e6  # brax max_grad_norm=None
   alg.normalize_advantage_per_mini_batch = True
-  return cfg
+  rsdr = RsdrCfg(
+    schedule="per_iteration",
+    set_const_mode="jax_compat",
+    ppo_reward_scale=10.0,  # brax reward_scaling
+    init_at_random_ep_len=False,
+    eval_interval=46,
+  )
+  return _with_rsdr(cfg, rsdr)
