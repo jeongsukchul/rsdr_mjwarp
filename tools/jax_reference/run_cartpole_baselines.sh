@@ -26,8 +26,11 @@ for seed in $SEEDS; do
     [ "$policy" = gmmppo ] && extra=(beta=-10)
     echo "=== $(date -Is) seed=$seed policy=$policy ${extra[*]} $*"
     start=$(date +%s)
+    # A run can fail at its very end (brax asserts the final state is finite/replicated,
+    # e.g. after a value-loss blow-up) after all evaluations were saved; keep going.
+    status=0
     "$PY" -m learning.run task=CartpoleSwingup policy="$policy" "${extra[@]}" seed="$seed" \
-      use_wandb=false save_video=false eval_grid_size_2d=64 "$@"
-    echo "=== done seed=$seed policy=$policy wall_s=$(( $(date +%s) - start ))"
+      use_wandb=false save_video=false eval_grid_size_2d=64 "$@" || status=$?
+    echo "=== done seed=$seed policy=$policy wall_s=$(( $(date +%s) - start )) exit=$status"
   done
 done
