@@ -1,0 +1,81 @@
+"""Cartpole task variants built from mjlab's own cfg functions (mjlab is not modified).
+
+Rsdr-Cartpole-Swingup         mjlab's Swingup cfg unchanged + RSDR terms.
+Rsdr-Cartpole-Swingup-Parity  cfg values aligned with the JAX reference
+                              (custom_envs/dm_control_suite/cartpole.py + brax PPO config),
+                              + RSDR terms. Every override is listed below.
+"""
+
+from __future__ import annotations
+
+import math
+
+from mjlab.tasks.cartpole.cartpole_env_cfg import cartpole_ppo_runner_cfg, cartpole_swingup_env_cfg
+
+from rsdr_mjwarp.attach.adapters.cartpole import CartpoleDynamicsAdapter
+from rsdr_mjwarp.attach.terms import attach_rsdr
+
+# Reference reset noise is N(0, 0.01^2) on slider, hinge and both velocities; mjlab's
+# reset term samples uniformly, so use the uniform range with the same std.
+_RESET_HALF_RANGE = 0.01 * math.sqrt(3.0)
+# Reference policy state: x, cos, sin and the last 4 joint velocities.
+_QVEL_HISTORY = 4
+
+
+def rsdr_cartpole_swingup_env_cfg(play: bool = False):
+  return attach_rsdr(cartpole_swingup_env_cfg(play=play), CartpoleDynamicsAdapter())
+
+
+def rsdr_cartpole_parity_env_cfg(play: bool = False):
+  cfg = cartpole_swingup_env_cfg(play=play)
+  # Timing: ctrl_dt = sim_dt = 0.01 s, 1000-step episodes.
+  cfg.decimation = 1
+  if not play:
+    cfg.episode_length_s = 10.0
+  # Solver options of the reference XML (Euler, 1 / 4 iterations, eulerdamp off).
+  mj = cfg.sim.mujoco
+  mj.integrator = "euler"
+  mj.iterations = 1
+  mj.ls_iterations = 4
+  mj.disableflags = ("contact", "eulerdamp")
+  # Raw dm_control reward per step; PPO-side scaling is done by the RSDR wrapper.
+  cfg.scale_rewards_by_dt = False
+  for group in ("actor", "critic"):
+    for term in ("cart_vel", "pole_vel"):
+      cfg.observations[group].terms[term].history_length = _QVEL_HISTORY
+  for name in ("reset_slider", "reset_hinge"):
+    cfg.events[name].params["position_range"] = (-_RESET_HALF_RANGE, _RESET_HALF_RANGE)
+    cfg.events[name].params["velocity_range"] = (-_RESET_HALF_RANGE, _RESET_HALF_RANGE)
+  return attach_rsdr(cfg, CartpoleDynamicsAdapter())
+
+
+def rsdr_cartpole_parity_runner_cfg():
+  """brax PPO settings of the reference (dm_control_training_config.py) in RSL-RL terms."""
+  cfg = cartpole_ppo_runner_cfg()
+  cfg.experiment_name = "rsdr_cartpole_parity"
+  cfg.logger = "tensorboard"
+  cfg.num_steps_per_env = 960  # 32 unrolls x 30 steps per env per iteration
+  cfg.max_iterations = 414  # 406,978,560 env steps with 1024 envs
+  cfg.save_interval = 46  # the reference evaluates once per 46-iteration epoch
+  cfg.actor.hidden_dims = (32, 32, 32, 32)
+  cfg.actor.activation = "swish"
+  cfg.actor.obs_normalization = True
+  # brax NormalTanh std = softplus(.) + 0.001 starts at ~0.694.
+  cfg.actor.distribution_cfg = {"class_name": "GaussianDistribution", "init_std": 0.694, "std_type": "scalar"}
+  cfg.critic.hidden_dims = (256, 256, 256, 256, 256)
+  cfg.critic.activation = "swish"
+  cfg.critic.obs_normalization = True
+  alg = cfg.algorithm
+  alg.learning_rate = 1e-3
+  alg.schedule = "fixed"
+  alg.num_learning_epochs = 16
+  alg.num_mini_batches = 32
+  alg.gamma = 0.995
+  alg.lam = 0.95
+  alg.clip_param = 0.3
+  alg.entropy_coef = 0.01
+  alg.value_loss_coef = 0.25  # brax: 0.5 * 0.5 * mean(v_error^2)
+  alg.use_clipped_value_loss = False
+  alg.max_grad_norm = 1e6  # brax max_grad_norm=None
+  alg.normalize_advantage_per_mini_batch = True
+  return cfg

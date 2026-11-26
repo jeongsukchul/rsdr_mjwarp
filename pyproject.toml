@@ -1,0 +1,50 @@
+[project]
+name = "rsdr-mjwarp"
+version = "0.1.0"
+description = "Risk-Sensitive Domain Randomization (RSDR) as an add-on layer for mjlab (MuJoCo Warp) + RSL-RL"
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+  # mjlab is used unmodified at a pinned commit (PyPI mjlab 1.6.1 is a different release line).
+  "mjlab @ git+https://github.com/mujocolab/mjlab@d872bfd2b048da657345c07669172fa284b38abf",
+  # PyPI torch>=2.14 wheels target CUDA 13 (driver R580+); this machine has driver 570 (CUDA <= 12.8).
+  "torch==2.14.1",
+  "numpy",
+  "scipy",
+]
+
+[project.entry-points."mjlab.tasks"]
+rsdr = "rsdr_mjwarp.tasks"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/rsdr_mjwarp"]
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.uv]
+# warp-lang>=1.18 wheels on PyPI target CUDA 13; 1.17.0 is the newest CUDA 12 build
+# (mujoco-warp 4.0.1 requires warp-lang>=1.15, mjlab requires >=1.15.0).
+override-dependencies = ["warp-lang==1.17.0"]
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu126" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+  "gpu: needs a CUDA GPU and mjlab/MuJoCo Warp",
+  "jax_fixture: needs fixtures generated from the JAX reference (tools/jax_reference)",
+]
