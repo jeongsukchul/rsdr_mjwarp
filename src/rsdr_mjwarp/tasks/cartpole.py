@@ -69,7 +69,7 @@ def rsdr_cartpole_parity_env_cfg(play: bool = False):
     cfg.events[name].params["position_range"] = (-_RESET_HALF_RANGE, _RESET_HALF_RANGE)
     cfg.events[name].params["velocity_range"] = (-_RESET_HALF_RANGE, _RESET_HALF_RANGE)
   cfg.scene.num_envs = 1 if play else 1024
-  return attach_rsdr(cfg, CartpoleDynamicsAdapter())
+  return attach_rsdr(cfg, CartpoleDynamicsAdapter(), quiet_solver_iterations=True)
 
 
 def rsdr_cartpole_parity_runner_cfg() -> RsdrRunnerCfg:

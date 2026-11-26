@@ -83,6 +83,13 @@ def test_parity_cfg_alignment(env):
   assert float(m.body_mass[a.pole_body_id]) == pytest.approx(0.1)
 
 
+def test_solver_iteration_print_disabled_on_parity_task(env):
+  from mujoco_warp import OverflowType
+
+  assert not env.sim.wp_model.opt.warn_overflow & OverflowType.ITERATIONS
+  assert env.sim.wp_model.opt.warn_overflow & OverflowType.NEFC  # other warnings stay on
+
+
 def test_fields_expanded_per_world(env):
   n = env.num_envs
   assert env.sim.wp_model.body_mass.shape[0] == n

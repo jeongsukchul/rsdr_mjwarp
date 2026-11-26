@@ -14,6 +14,7 @@ from __future__ import annotations
 import torch
 from mjlab.managers.event_manager import _DERIVED_FIELDS, EventTermCfg
 from mjlab.managers.observation_manager import ObservationTermCfg
+from mujoco_warp import OverflowType
 
 from rsdr_mjwarp.attach.model_fields import SetConstMode, expand_gravity
 
@@ -66,9 +67,17 @@ class RsdrEnvState:
 
 
 def make_startup_term(adapter):
-  def rsdr_startup(env, env_ids, adapter):
+  def rsdr_startup(env, env_ids, adapter, quiet_solver_iterations=False):
     if adapter.uses_gravity:
       expand_gravity(env)
+    if quiet_solver_iterations:
+      # With a 1-iteration solver (the JAX reference setting) MuJoCo Warp printf's a
+      # warning from every world on every unconverged step. Only the print is disabled;
+      # the overflow flag is still recorded. The bit is a compile-time constant of the
+      # solver kernels, so the CUDA graphs are recaptured.
+      opt = env.sim.wp_model.opt
+      opt.warn_overflow = int(opt.warn_overflow) & ~int(OverflowType.ITERATIONS | OverflowType.LS_ITERATIONS)
+      env.sim.create_graph()
 
   rsdr_startup.model_fields = tuple(adapter.model_fields)
   return rsdr_startup
@@ -89,10 +98,12 @@ def rsdr_privileged(env, adapter) -> torch.Tensor:
   return adapter.privileged(env)
 
 
-def attach_rsdr(cfg, adapter, critic_group: str = "critic"):
+def attach_rsdr(cfg, adapter, critic_group: str = "critic", quiet_solver_iterations: bool = False):
   """Adds the RSDR terms to ``cfg`` in place and returns it."""
   cfg.events["rsdr_startup"] = EventTermCfg(
-    func=make_startup_term(adapter), mode="startup", params={"adapter": adapter}
+    func=make_startup_term(adapter),
+    mode="startup",
+    params={"adapter": adapter, "quiet_solver_iterations": quiet_solver_iterations},
   )
   cfg.events["rsdr_apply_pending"] = EventTermCfg(func=rsdr_apply_pending, mode="reset")
   cfg.observations[critic_group].terms["rsdr_dynamics"] = ObservationTermCfg(
