@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, fields
 
+import mujoco
 import torch
 from mjlab.entity import EntityCfg
 from mjlab.actuator.actuator import TransmissionType
@@ -106,6 +107,40 @@ REF_ACTION_SCALE = 0.04  # reference ``action_scale``: ctrl change per policy st
 REF_EPISODE_STEPS = 300
 REF_REWARD_WEIGHTS = {"gripper_box": 0.4, "box_target": 0.8, "no_floor_collision": 0.025, "robot_target_qpos": 0.03}
 REF_REWARD_MAX = sum(REF_REWARD_WEIGHTS.values())  # 1.255 per step
+# Reference box (xmls/mjx_single_cube.xml): 4 x 4 x 6 cm at density 1000 (0.096 kg),
+# friction (1, 0.03, 0.003), solref (0.01, 1), resting at z = 0.03. Its center starts in
+# (0.5, 0) +- 0.2 and the target in that +- 0.2 at z 0.2-0.4 above the start.
+REF_BOX_HALF = (0.02, 0.02, 0.03)
+REF_BOX_MASS = 0.096
+
+
+def get_ref_box_spec() -> mujoco.MjSpec:
+  spec = mujoco.MjSpec()
+  body = spec.worldbody.add_body(name="cube")  # the adapter and mjlab terms use "cube"
+  body.add_freejoint(name="cube_joint")
+  body.add_geom(
+    name="cube_geom",
+    type=mujoco.mjtGeom.mjGEOM_BOX,
+    size=REF_BOX_HALF,
+    mass=REF_BOX_MASS,
+    friction=(1.0, 0.03, 0.003),
+    solref=(0.01, 1.0),
+    condim=3,
+    rgba=(0.2, 0.8, 0.2, 1.0),
+  )
+  return spec
+
+
+def _ref_workspace(cfg) -> None:
+  cmd = cfg.commands["lift_height"]
+  z0 = REF_BOX_HALF[2]
+  cmd.object_pose_range.x = (0.3, 0.7)
+  cmd.object_pose_range.y = (-0.2, 0.2)
+  cmd.object_pose_range.z = (z0, z0)
+  cmd.object_pose_range.yaw = (0.0, 0.0)
+  cmd.target_position_range.x = (0.3, 0.7)
+  cmd.target_position_range.y = (-0.2, 0.2)
+  cmd.target_position_range.z = (z0 + 0.2, z0 + 0.4)
 
 
 @dataclass(kw_only=True)
@@ -210,6 +245,8 @@ def _cube_out_of_bounds(env, object_name: str = "cube") -> torch.Tensor:
 def fr3_pick_cube_ref_env_cfg(play: bool = False, adapter=None):
   """Reference PandaPickCube task definition on the FR3 scene (see module docstring)."""
   cfg = fr3_pick_cube_env_cfg(play=play, adapter=adapter)
+  cfg.scene.entities["cube"] = EntityCfg(spec_fn=get_ref_box_spec)
+  _ref_workspace(cfg)
   names = (*ARM_JOINTS, "finger_joint1")
   cfg.actions = {
     "joint_pos": IntegratedJointPositionActionCfg(
@@ -229,6 +266,7 @@ def fr3_pick_cube_ref_env_cfg(play: bool = False, adapter=None):
     ),
     "robot_target_qpos": RewardTermCfg(func=_robot_target_qpos, weight=w["robot_target_qpos"]),
   }
+  cfg.observations["actor"].enable_corruption = False  # the reference adds no observation noise
   cfg.curriculum = {}  # mjlab's curriculum ramps a reward term that is not used here
   cfg.terminations["cube_out_of_bounds"] = TerminationTermCfg(func=_cube_out_of_bounds)
   cfg.episode_length_s = round(REF_EPISODE_STEPS * cfg.decimation * cfg.sim.mujoco.timestep, 9)
@@ -333,6 +371,7 @@ def _with_rsdr(base, rsdr: RsdrCfg) -> RsdrRunnerCfg:
 def fr3_runner_cfg(
   experiment: str, adapter: str, success_command: str = "", sampler_reward_scale: float = 1.0 / 3.0, gamma: float | None = None,
   max_iterations: int = 3000, ppo_epochs: int | None = None, ppo_minibatches: int | None = None,
+  distribution: str | None = None,
 ) -> RsdrRunnerCfg:
   """mjlab's Yam lift-cube PPO settings; xi per episode, physically consistent set_const."""
   cfg = yam_lift_cube_ppo_runner_cfg()
@@ -360,6 +399,10 @@ def fr3_runner_cfg(
   )
   if gamma is not None:
     cfg.algorithm.gamma = gamma
+  if distribution is not None:
+    from rsdr_mjwarp.tasks.cartpole import POLICY_DISTRIBUTIONS
+
+    cfg.actor.distribution_cfg = dict(POLICY_DISTRIBUTIONS[distribution])
   if ppo_epochs is not None:
     cfg.algorithm.num_learning_epochs = ppo_epochs
   if ppo_minibatches is not None:

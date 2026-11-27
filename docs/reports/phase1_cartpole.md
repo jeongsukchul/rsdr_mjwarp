@@ -216,3 +216,20 @@ mjlab과 RSL-RL 코드는 바꾸지 않고 설정과 RSDR 쪽 코드만 바꿈. 
 - 두 모드 모두 UDR은 seed마다 크게 다름(CVaR10 188–540). RSDR의 이득 크기가 seed 짝짓기에 민감한 것도 이 UDR 편차 때문.
 - 시간: 실행 1회 3,196–3,250 s(compat와 같음). set_const 4.2 ms × 415회 ≈ 2 s.
 - 결론: Cartpole에서는 set_const 여부가 학습 결과를 바꾸지 않음. FR3(contact 있음)에서는 파생 상수가 contact 응답에 직접 들어가므로 Phase 2는 consistent를 기본으로 하고, jax_compat는 비교용으로만 둠.
+
+## 10. 정책 분포 ablation (mjlab, jax_compat, 2026-11-27)
+UDR min이 JAX 범위보다 낮은 이유를 보려고 actor 분포만 바꿈(`Rsdr-Cartpole-Swingup-Parity-{HetStd,Beta}`, 나머지 설정은 §1과 같음). HetStd = 상태 의존 std Gaussian(init std 0.694, std 범위 0.001–10), Beta = Beta 분포, action 범위 [−1, 1]. 수치 원본: `docs/reports/phase1_ablation_{HetStd,Beta}.json/.png`.
+
+| | seed 0 | seed 1 | seed 2 | 평균 (mean / CVaR10 / min) | 최악 영역 | sampler 질량 |
+|---|---|---|---|---|---:|---:|
+| JAX UDR | 734 / 310 / 217 | 722 / 359 / 229 | 717 / 410 / 249 | 724 / 360 / 232 | 367 | — |
+| JAX RSDR | 762 / 585 / 383 | 755 / 592 / 369 | 688 / 447 / 263 | 735 / 541 / 338 | 569 | 0.25 |
+| mjlab Gaussian UDR (§2) | 711 / 277 / 48 | 766 / 528 / 265 | 759 / 364 / 139 | 745 / 390 / 151 | 422 | — |
+| mjlab HetStd UDR | 740 / 327 / 150 | 487 / 157 / 109 | 739 / 418 / 186 | 655 / 301 / 148 | 319 | — |
+| **mjlab Beta UDR** | 776 / 591 / 297 | 751 / 558 / 270 | 771 / 576 / 259 | **766 / 575 / 275** | **586** | — |
+| mjlab Beta RSDR | 696 / 494 / 255 | 768 / 606 / 410 | (취소) | 732 / 550 / 333 | 586 | 0.28 |
+
+- HetStd: 불안정. seed 1은 마지막 직전 평가까지 CVaR10 606–632였다가 마지막 평가에서 157로 떨어짐. seed 0의 CVaR10도 평가마다 130–540을 오감.
+- Beta UDR: 세 seed 모두 CVaR10 558–591, 최악 영역 586으로 JAX RSDR(541, 569)과 같은 수준. 학습 후반 평가 5회의 CVaR10이 모두 450–590 사이로 안정적.
+- Beta RSDR(seed 2개, 세 번째는 FR3에 GPU를 주려고 취소): Beta UDR보다 CVaR10·최악 영역이 나아지지 않음(550 vs 575, 586 vs 586). min은 높고(333 vs 275) mean은 낮음(732 vs 766).
+- 해석: Gaussian 정책에서 보인 UDR의 약한 최악 성능(CVaR10 360–397)은 상당 부분 정책 분포(무한 범위 Gaussian + 행동 clip)의 문제였고, 행동 범위가 있는 Beta 정책은 UDR만으로 최악 영역을 잘 풂. 이 설정의 Cartpole에서는 RSDR의 이득이 Gaussian 정책일 때만 나타남. RSDR 효과를 주장할 때 정책 분포를 함께 밝혀야 함. seed 수(2–3)가 적어 차이의 크기는 확정적이지 않음.
