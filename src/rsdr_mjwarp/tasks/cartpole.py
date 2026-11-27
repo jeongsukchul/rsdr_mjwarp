@@ -75,10 +75,25 @@ def rsdr_cartpole_parity_env_cfg(play: bool = False):
   return attach_rsdr(cfg, CartpoleDynamicsAdapter(), quiet_solver_iterations=True)
 
 
-def rsdr_cartpole_parity_runner_cfg() -> RsdrRunnerCfg:
+# Policy distribution ablations (Phase 1 follow-up: UDR min below the JAX range). Both are
+# RSL-RL 5.5.2 classes, selected by config only. "hetstd" has a state-dependent std like
+# brax's NormalTanh head; "beta" is bounded to [-1, 1] like tanh, without action clipping.
+POLICY_DISTRIBUTIONS = {
+  "gaussian": {"class_name": "GaussianDistribution", "init_std": 0.694, "std_type": "scalar"},
+  "hetstd": {
+    "class_name": "HeteroscedasticGaussianDistribution",
+    "init_std": 0.694,
+    "std_range": (0.001, 10.0),
+    "std_type": "scalar",
+  },
+  "beta": {"class_name": "BetaDistribution", "action_range": (-1.0, 1.0)},
+}
+
+
+def rsdr_cartpole_parity_runner_cfg(distribution: str = "gaussian") -> RsdrRunnerCfg:
   """brax PPO settings of the reference (dm_control_training_config.py) in RSL-RL terms."""
   cfg = cartpole_ppo_runner_cfg()
-  cfg.experiment_name = "rsdr_cartpole_parity"
+  cfg.experiment_name = "rsdr_cartpole_parity" + ("" if distribution == "gaussian" else f"_{distribution}")
   cfg.logger = "tensorboard"
   cfg.num_steps_per_env = 960  # 32 unrolls x 30 steps per env per iteration
   cfg.max_iterations = 414  # 406,978,560 env steps with 1024 envs
@@ -87,7 +102,7 @@ def rsdr_cartpole_parity_runner_cfg() -> RsdrRunnerCfg:
   cfg.actor.activation = "swish"
   cfg.actor.obs_normalization = True
   # brax NormalTanh std = softplus(.) + 0.001 starts at ~0.694.
-  cfg.actor.distribution_cfg = {"class_name": "GaussianDistribution", "init_std": 0.694, "std_type": "scalar"}
+  cfg.actor.distribution_cfg = dict(POLICY_DISTRIBUTIONS[distribution])
   cfg.critic.hidden_dims = (256, 256, 256, 256, 256)
   cfg.critic.activation = "swish"
   cfg.critic.obs_normalization = True
