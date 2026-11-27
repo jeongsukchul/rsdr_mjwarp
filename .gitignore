@@ -9,3 +9,4 @@ outputs/
 wandb/
 *.pt
 .ipynb_checkpoints/
+MUJOCO_LOG.TXT

@@ -26,10 +26,16 @@ run_one() {
   echo "=== $(date -Is) task=$TASK method=$method seed=$seed $*"
   local start status=0
   start=$(date +%s)
+  # MuJoCo Warp prints a solver-iteration warning from the GPU for every world that hits
+  # the limit (gigabytes per FR3 run); drop those lines from the log.
+  set +e
   env -u PYTHONPATH .venv/bin/train "$TASK" --log-root "$LOG_ROOT" \
     --agent.seed "$seed" --agent.rsdr.sampler "$sampler" --agent.rsdr.sampler-seed "$seed" \
-    --agent.rsdr.beta -10 --agent.run-name "${method}_s${seed}" "$@" \
-    > "$LOG_ROOT/${method}_s${seed}.log" 2>&1 || status=$?
+    --agent.rsdr.beta -10 --agent.run-name "${method}_s${seed}" "$@" 2>&1 \
+    | grep --line-buffered -v -e "iterations limit reached" -e "To disable the print warning" \
+    > "$LOG_ROOT/${method}_s${seed}.log"
+  status=${PIPESTATUS[0]}
+  set -e
   echo "=== done method=$method seed=$seed wall_s=$(( $(date +%s) - start )) exit=$status"
 }
 for seed in $SEEDS; do

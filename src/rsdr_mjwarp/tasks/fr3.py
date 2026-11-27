@@ -38,6 +38,7 @@ from rsdr_mjwarp.rl.config import RsdrCfg, RsdrRunnerCfg
 CUBE_SIZE = 0.02
 CUBE_MASS = 0.1
 EPISODE_S = 10.0  # 500 policy steps at 50 Hz
+CUBE_YAW_RANGE = (0.0, 0.0)
 
 
 def _workspace(cfg) -> None:
@@ -45,6 +46,11 @@ def _workspace(cfg) -> None:
   cmd.object_pose_range.x = (0.45, 0.65)
   cmd.object_pose_range.y = (-0.15, 0.15)
   cmd.object_pose_range.z = (CUBE_SIZE, CUBE_SIZE + 0.01)
+  # The reference (playground PandaPickCube) keeps the box orientation fixed; mjlab's
+  # default yaw in [-pi, pi] makes the policy rotate the hand to the cube, which the
+  # 3000-iteration runs never learned (scripts/check_fr3_grasp.py: a fixed-yaw grasp
+  # picks only cubes whose faces happen to be aligned with the fingers).
+  cmd.object_pose_range.yaw = CUBE_YAW_RANGE
   cmd.target_position_range.x = (0.45, 0.65)
   cmd.target_position_range.y = (-0.15, 0.15)
   cmd.target_position_range.z = (0.2, 0.4)
