@@ -143,12 +143,34 @@ mjlab 수집 1 step(1024 env) 분해(각 부분 뒤 동기화):
 - PPO update 차이(1.5×)는 대부분 계산량 자체(critic 5×256, minibatch 30,720, 512 step). 같은 크기 MLP로 512 step만 재면 3.75 s(FP32) / 3.40 s(TF32), GPU 공유 상태 → TF32로 10% 정도만 줄어 주원인이 아님.
 - 동시에 학습 3개를 돌려도 총 처리량이 같았음(20.7 s/iteration). CUDA context 간 time-slicing 때문으로 보임.
 
+### 6.1 속도 개선 (실측, GPU 단독, 2026-11-27)
+mjlab과 RSL-RL 코드는 바꾸지 않고 설정과 RSDR 쪽 코드만 바꿈. 학습 수치(PPO·sampler 입력)는 그대로.
+
+| 항목 | 전 | 후 | 근거 |
+|---|---:|---:|---|
+| RSL-RL step마다 NaN 검사 끄기(`check_for_nan=False`), 대신 RsdrVecEnv가 iteration마다 1번 검사 | 수집 3.92 s/iteration | 3.67 s/iteration (−6%) | `profile_training_mjlab_nancheck{1,0}.json`, 동기화하지 않은 iteration 2회 평균 |
+| 평가 일괄 실행(`eval_seed_batch=10`, 40,960 world) | 31.1 s/회 | 4.96 s/회 (6.3×) | `bench_eval.json` |
+| 학습 2개 동시 실행 + MPS | 6.90 s/iteration (1개) | 2개가 각각 9.10 s/iteration → 처리량 1.52× | `bench_concurrency.txt` |
+
+- NaN 검사: RSL-RL 검사 0.19 ms/step이 0.007 ms로 줄고, 대신 RsdrVecEnv의 GPU 쪽 누적 검사가 step당 kernel 21개(392 → 413)와 약 0.12 ms를 더함. 순 효과 0.25 s/iteration. PPO update(3.2–3.3 s)는 그대로.
+- 평가 일괄 실행: world 수를 10배 늘려도 step 시간이 거의 같아서(launch가 병목) 시간이 seed 수에 거의 비례해 줄어듦. 1 / 2 / 5 / 10 → 31.1 / 15.9 / 7.5 / 4.96 s. GPU 메모리 1.1 → 2.3 GB. 실행 1회(평가 10회)에서 약 260 s 절약. 정책 평균 return은 일괄 크기와 관계없이 47.45–47.47(reset noise 난수만 다름).
+- 동시 실행 (25 iteration, 평가 없음, 실행당 iteration 시간 중앙값; 처리량 = 1개 기준 대비):
+  | 동시 실행 수 | MPS 없음 | 처리량 | MPS | 처리량 |
+  |---|---:|---:|---:|---:|
+  | 1 | 6.90 s | 1.00× | 6.97 s | 0.99× |
+  | 2 | 13.55 s | 1.02× | 9.10 s | 1.52× |
+  | 3 | 19.80 s | 1.05× | 12.9–16.2 s | 1.3–1.6× (실행마다 다름) |
+  | 4 | 26.1 s | 1.06× | 20.4 s | 1.35× |
+  - MPS 없이는 CUDA context끼리 시간을 나눠 써서 동시 실행 이득이 없음. MPS로는 2개일 때 가장 좋음. 3개 이상에서 나빠지는 이유는 재지 않았음(추정: 수집은 launch 대기라 겹치기 좋지만, 계산이 많은 PPO update끼리는 서로 겹치지 않음).
+  - 권장: `scripts/mps.sh start; MPS=1 PARALLEL=2 scripts/run_mjlab_cartpole.sh`.
+- 전체 효과 실측(UDR·RSDR seed 0을 MPS로 2개 동시, 모든 옵션 켬): §6.2에 기록.
+
 ## 7. 알려진 사소한 문제
-- RSDR·평가 통계가 RSL-RL logger의 loss dict로 전달되어 tensorboard 태그가 `Loss/gmm/*`, `Loss/eval/*`, `Loss/rsdr/*`로 기록됨(콘솔에도 "Mean ... loss"). 값은 정확함. `perf` 브랜치에서 RSL-RL을 바꾸지 않고 `rsdr/*`, `gmm/*`, `eval/*` 태그로 기록하도록 고침(큐가 끝난 뒤 합칠 예정).
+- RSDR·평가 통계가 RSL-RL logger의 loss dict로 전달되어 tensorboard 태그가 `Loss/gmm/*`, `Loss/eval/*`, `Loss/rsdr/*`로 기록됨(콘솔에도 "Mean ... loss"). 값은 정확함. RSL-RL을 바꾸지 않고 `rsdr/*`, `gmm/*`, `eval/*` 태그로 기록하도록 고침(`perf` 합침, eb07653). 이후 실행부터 적용.
 
 ## 8. 남은 일
 - (완료) set_const consistent 비교 → §9.
-- 속도 개선(`perf` 브랜치) 효과 측정 후 합치기.
+- (완료) 속도 개선 측정·합치기 → §6.1. 전체 효과 실측 → §6.2(진행 중).
 - 선택: UDR min 차이 확인용 분포 ablation(설정만 변경, 예: 상태 의존 std). RSDR 효과 재현에는 필요 없으므로 Phase 2와 병행 가능.
 
 ## 9. set_const consistent vs jax_compat (mjlab, 3 seed)
