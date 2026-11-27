@@ -14,11 +14,24 @@ export CUDA_MPS_PIPE_DIRECTORY=${CUDA_MPS_PIPE_DIRECTORY:-/tmp/rsdr-mps-$USER/pi
 export CUDA_MPS_LOG_DIRECTORY=${CUDA_MPS_LOG_DIRECTORY:-/tmp/rsdr-mps-$USER/log}
 case ${1:-status} in
   start)
+    if [ -S "$CUDA_MPS_PIPE_DIRECTORY/control" ] && pgrep -u "$USER" -f nvidia-cuda-mps-control > /dev/null; then
+      echo "MPS daemon already running (pipe $CUDA_MPS_PIPE_DIRECTORY)"
+      exit 0
+    fi
     mkdir -p "$CUDA_MPS_PIPE_DIRECTORY" "$CUDA_MPS_LOG_DIRECTORY"
     nvidia-cuda-mps-control -d
     echo "MPS daemon started (GPU $CUDA_VISIBLE_DEVICES, pipe $CUDA_MPS_PIPE_DIRECTORY)"
     ;;
   stop)
+    # Several run scripts may share the daemon: only stop it when no client is left.
+    clients=""
+    for server in $(echo get_server_list | nvidia-cuda-mps-control 2>/dev/null); do
+      clients+=$(echo "get_client_list $server" | nvidia-cuda-mps-control 2>/dev/null | tr '\n' ' ')
+    done
+    if [ -n "${clients// /}" ]; then
+      echo "MPS daemon still has clients ($clients); not stopping"
+      exit 0
+    fi
     echo quit | nvidia-cuda-mps-control
     echo "MPS daemon stopped"
     ;;
