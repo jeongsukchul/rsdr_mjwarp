@@ -222,3 +222,20 @@ def test_evaluation_success_rate(target_z, expected):
   assert ev.last_success.shape == returns.shape == (2, 8)
   assert np.all(ev.last_success == expected)
   assert stats["success_mean"] == expected and stats["success_min"] == expected
+
+
+def test_train_cli_keeps_the_task_adapters():
+  """mjlab's train CLI rebuilds cfg objects from constructor defaults (tyro)."""
+  import mjlab
+  import mjlab.tasks  # noqa: F401
+  import tyro
+  from mjlab.scripts.train import TrainConfig
+
+  for task, names in (
+    ("Rsdr-FR3-Reach", ("joint_damping_scale", "actuator_kp_scale")),
+    ("Rsdr-FR3-PickCube", ("cube_mass_scale", "pad_friction", "joint_damping_scale", "actuator_kp_scale")),
+    ("Rsdr-Cartpole-Swingup-Parity", ("pole_mass_scale", "gravity_z")),
+  ):
+    args = tyro.cli(TrainConfig, args=[], default=TrainConfig.from_task(task), config=mjlab.TYRO_FLAGS)
+    for term in (args.env.observations["critic"].terms["rsdr_dynamics"], args.env.events["rsdr_startup"]):
+      assert term.params["adapter"].domain.names == names, task

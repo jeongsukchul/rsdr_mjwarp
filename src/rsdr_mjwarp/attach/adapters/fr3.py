@@ -62,18 +62,22 @@ class Fr3DynamicsAdapter:
   set_const_groups = SetConstGroup.ALL  # mjlab maps body_mass -> ALL
 
   def __init__(self, groups: tuple[str, ...] = DEFAULT_GROUPS, robot: str = "robot", cube: str = "cube"):
-    self.groups = tuple(group(g) for g in groups)
+    # mjlab's train CLI (tyro) rebuilds objects found in the env cfg by calling their
+    # constructor with its default arguments, so a variant with other groups must be a
+    # subclass with its own defaults (Fr3ReachAdapter), not an instance with arguments.
+    self.groups = tuple(groups)
+    self.params = tuple(group(g) for g in groups)
     self.domain = BoxDomain(
-      names=tuple(g.name for g in self.groups),
-      low=tuple(g.low for g in self.groups),
-      high=tuple(g.high for g in self.groups),
-      nominal=tuple(g.nominal for g in self.groups),
+      names=tuple(g.name for g in self.params),
+      low=tuple(g.low for g in self.params),
+      high=tuple(g.high for g in self.params),
+      nominal=tuple(g.nominal for g in self.params),
     )
-    self.slow_dims = tuple(i for i, g in enumerate(self.groups) if g.slow)
-    self.privileged_dim = len(self.groups)
+    self.slow_dims = tuple(i for i, g in enumerate(self.params) if g.slow)
+    self.privileged_dim = len(self.params)
     self.robot, self.cube = robot, cube
     fields: list[str] = []
-    for g in self.groups:
+    for g in self.params:
       if g.name == "cube_mass_scale" or g.name.startswith(LINK_MASS_PREFIX):
         fields += ["body_mass", "body_inertia"]
       elif g.name == "pad_friction":
@@ -102,7 +106,7 @@ class Fr3DynamicsAdapter:
         raise ValueError(f"{what}: no match")
       return local, names
 
-    for g in self.groups:
+    for g in self.params:
       if g.name == "cube_mass_scale":
         cube = env.scene[self.cube]
         local, _ = one(cube.find_bodies(self.cube), f"body {self.cube!r} in {self.cube!r}")
@@ -130,7 +134,7 @@ class Fr3DynamicsAdapter:
           raise ValueError(f"actuators: expected {ARM_JOINTS}, matched {names}")
         ids[g.name] = robot.indexing.ctrl_ids[local].to(dev, torch.long)
 
-    for g in self.groups:
+    for g in self.params:
       i = ids[g.name]
       if g.name == "cube_mass_scale" or g.name.startswith(LINK_MASS_PREFIX):
         defaults[g.name + "/mass"] = sim.get_default_field("body_mass")[i].clone()
@@ -151,7 +155,7 @@ class Fr3DynamicsAdapter:
     ids = self._bind(env)
     model = env.sim.model
     w = env_ids[:, None]
-    for d, g in enumerate(self.groups):
+    for d, g in enumerate(self.params):
       i, x = ids[g.name], xi[:, d : d + 1]
       if g.name == "cube_mass_scale" or g.name.startswith(LINK_MASS_PREFIX):
         model.body_mass[w, i] = self._defaults[g.name + "/mass"] * x
@@ -170,7 +174,7 @@ class Fr3DynamicsAdapter:
     model = env.sim.model
     idx = slice(None) if env_ids is None else env_ids
     cols = []
-    for g in self.groups:
+    for g in self.params:
       i = ids[g.name][0]
       if g.name == "cube_mass_scale" or g.name.startswith(LINK_MASS_PREFIX):
         cols.append(model.body_mass[idx, i] / self._defaults[g.name + "/mass"][0])
@@ -187,3 +191,10 @@ class Fr3DynamicsAdapter:
     """xi normalized to [-1, 1] over the domain (critic input)."""
     low, high, _ = self.domain.tensors(env.device)
     return 2.0 * (self.read(env) - low) / (high - low) - 1.0
+
+
+class Fr3ReachAdapter(Fr3DynamicsAdapter):
+  """Reach (no cube): joint damping and kp only."""
+
+  def __init__(self, groups: tuple[str, ...] = ("joint_damping_scale", "actuator_kp_scale"), robot: str = "robot", cube: str = "cube"):
+    super().__init__(groups, robot, cube)

@@ -99,7 +99,7 @@ def bench_b(n, steps):
   env, adapter = make_env(n)
   u = env.unwrapped
   ids = torch.arange(n, device=DEVICE)
-  fast = torch.tensor([g.slow is False for g in adapter.groups], device=DEVICE)
+  fast = torch.tensor([g.slow is False for g in adapter.params], device=DEVICE)
   xi0 = adapter.read(u).clone()
 
   def write_fast():
@@ -213,7 +213,7 @@ def bench_e(n, steps):
   u = env.unwrapped
   ids = torch.arange(n, device=DEVICE)
   low, high, _ = adapter.domain.tensors(DEVICE)
-  fast = torch.tensor([not g.slow for g in adapter.groups], device=DEVICE)
+  fast = torch.tensor([not g.slow for g in adapter.params], device=DEVICE)
   xi = adapter.read(u).clone()
   a = torch.zeros(n, env.num_actions, device=DEVICE)
   max_err = torch.zeros((), device=DEVICE)

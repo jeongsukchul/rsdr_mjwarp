@@ -30,7 +30,7 @@ from mjlab.tasks.manipulation.lift_cube_env_cfg import make_lift_cube_env_cfg
 from mjlab.utils.lab_api.math import quat_apply, quat_inv, sample_uniform
 
 from rsdr_mjwarp.assets.fr3_hand import ACTION_SCALE, ARM_JOINTS, GRASP_SITE, get_fr3_hand_cfg
-from rsdr_mjwarp.attach.adapters.fr3 import Fr3DynamicsAdapter
+from rsdr_mjwarp.attach.adapters.fr3 import Fr3DynamicsAdapter, Fr3ReachAdapter
 from rsdr_mjwarp.attach.terms import attach_rsdr
 from rsdr_mjwarp.rl.config import RsdrCfg, RsdrRunnerCfg
 
@@ -173,7 +173,7 @@ def fr3_reach_env_cfg(play: bool = False, adapter=None):
   if play:
     cfg.observations["actor"].enable_corruption = False
     cfg.curriculum = {}
-  return attach_rsdr(cfg, adapter or Fr3DynamicsAdapter(groups=("joint_damping_scale", "actuator_kp_scale")))
+  return attach_rsdr(cfg, adapter or Fr3ReachAdapter())
 
 
 def _with_rsdr(base, rsdr: RsdrCfg) -> RsdrRunnerCfg:
