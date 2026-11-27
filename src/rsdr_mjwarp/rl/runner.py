@@ -99,6 +99,7 @@ class RsdrRunner(MjlabOnPolicyRunner):
       self._evaluator = GridEvaluator(
         self.env.unwrapped.cfg, adapter, c.set_const_mode, c.eval_grid_size,
         c.eval_num_seeds, c.eval_seed, str(self.env.device), seed_batch=c.eval_seed_batch, points=points,
+        success_command=c.eval_success_command,
       )
     policy = self.get_inference_policy(device=str(self.env.device))
     returns, stats = self._evaluator.evaluate(policy)
@@ -110,6 +111,8 @@ class RsdrRunner(MjlabOnPolicyRunner):
       os.makedirs(out, exist_ok=True)
       extra = {}
       sampler = self.rsdr_env.sampler
+      if self._evaluator.last_success is not None:
+        extra["success"] = self._evaluator.last_success
       if hasattr(sampler, "log_density"):
         extra["sampler_log_density"] = sampler.log_density(torch.as_tensor(self._evaluator.grid)).cpu().numpy()
       np.savez_compressed(
@@ -117,7 +120,7 @@ class RsdrRunner(MjlabOnPolicyRunner):
       )
       with open(os.path.join(out, "summary.jsonl"), "a") as f:
         f.write(json.dumps({"tag": tag, **stats}) + "\n")
-    print(f"[RSDR eval {tag}] " + " ".join(f"{k}={v:.2f}" for k, v in stats.items() if k in ("mean", "cvar10", "min", "eval_seconds")))
+    print(f"[RSDR eval {tag}] " + " ".join(f"{k}={v:.2f}" for k, v in stats.items() if k in ("mean", "cvar10", "min", "success_mean", "success_cvar10", "eval_seconds")))
     return stats
 
   def save(self, path: str, infos=None) -> None:

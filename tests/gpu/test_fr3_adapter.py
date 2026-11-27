@@ -196,3 +196,29 @@ def test_jax_compat_mode_never_runs_set_const():
     np.testing.assert_allclose(u.sim.model.body_subtreemass[0].cpu().numpy(), mj.body_subtreemass, rtol=1e-6)
   finally:
     env.close()
+
+
+@pytest.mark.parametrize("target_z, expected", [(0.02, 1.0), (0.4, 0.0)])
+def test_evaluation_success_rate(target_z, expected):
+  from rsdr_mjwarp.attach.adapters.fr3 import Fr3DynamicsAdapter
+  from rsdr_mjwarp.evaluation.evaluator import GridEvaluator
+  from rsdr_mjwarp.evaluation.metrics import sobol_points
+  from rsdr_mjwarp.tasks.fr3 import fr3_pick_cube_env_cfg
+
+  cfg = fr3_pick_cube_env_cfg(adapter=Fr3DynamicsAdapter())
+  cfg.episode_length_s = 0.4  # 20 steps
+  cmd = cfg.commands["lift_height"]
+  cmd.object_pose_range.x = cmd.target_position_range.x = (0.5, 0.5)
+  cmd.object_pose_range.y = cmd.target_position_range.y = (0.0, 0.0)
+  cmd.object_pose_range.z = (0.02, 0.02)
+  cmd.target_position_range.z = (target_z, target_z)
+  adapter = Fr3DynamicsAdapter()
+  pts = sobol_points(8, adapter.domain.low, adapter.domain.high)
+  ev = GridEvaluator(cfg, adapter, "consistent", 0, 2, 0, DEVICE, seed_batch=2, points=pts, success_command="lift_height")
+  try:
+    returns, stats = ev.evaluate(lambda obs: torch.zeros(obs["actor"].shape[0], 8, device=DEVICE))
+  finally:
+    ev.close()
+  assert ev.last_success.shape == returns.shape == (2, 8)
+  assert np.all(ev.last_success == expected)
+  assert stats["success_mean"] == expected and stats["success_min"] == expected

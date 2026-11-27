@@ -180,7 +180,7 @@ def _with_rsdr(base, rsdr: RsdrCfg) -> RsdrRunnerCfg:
   return RsdrRunnerCfg(**{f.name: getattr(base, f.name) for f in fields(base)}, rsdr=rsdr, check_for_nan=False)
 
 
-def fr3_runner_cfg(experiment: str, adapter: str) -> RsdrRunnerCfg:
+def fr3_runner_cfg(experiment: str, adapter: str, success_command: str = "") -> RsdrRunnerCfg:
   """mjlab's Yam lift-cube PPO settings; xi per episode, physically consistent set_const."""
   cfg = yam_lift_cube_ppo_runner_cfg()
   cfg.experiment_name = experiment
@@ -202,6 +202,7 @@ def fr3_runner_cfg(experiment: str, adapter: str) -> RsdrRunnerCfg:
     eval_seed_batch=4,
     eval_points="sobol",
     eval_num_points=1024,
+    eval_success_command=success_command,
   )
   return _with_rsdr(cfg, rsdr)
 

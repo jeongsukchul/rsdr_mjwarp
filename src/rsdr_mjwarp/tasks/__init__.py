@@ -43,7 +43,7 @@ register_mjlab_task(
   task_id="Rsdr-FR3-PickCube",
   env_cfg=fr3_pick_cube_env_cfg(),
   play_env_cfg=fr3_pick_cube_env_cfg(play=True),
-  rl_cfg=fr3_runner_cfg("rsdr_fr3_pick_cube", "fr3_pick"),
+  rl_cfg=fr3_runner_cfg("rsdr_fr3_pick_cube", "fr3_pick", success_command="lift_height"),
   runner_cls=RsdrRunner,
 )
 register_mjlab_task(

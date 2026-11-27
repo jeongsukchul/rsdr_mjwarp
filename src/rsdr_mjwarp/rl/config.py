@@ -40,6 +40,8 @@ class RsdrCfg:
   # reference); "sobol" = eval_num_points scrambled Sobol points (any dimension, fixed seed).
   eval_points: Literal["grid", "sobol"] = "grid"
   eval_num_points: int = 1024
+  # Command term whose "at_goal" metric defines episode success in evaluation ("" = none).
+  eval_success_command: str = ""
   eval_num_seeds: int = 10
   # Evaluation seeds run side by side (grid * eval_seed_batch worlds); 1 = one at a time.
   eval_seed_batch: int = 1
