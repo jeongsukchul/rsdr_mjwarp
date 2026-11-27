@@ -146,7 +146,11 @@ def _ref_workspace(cfg) -> None:
 @dataclass(kw_only=True)
 class IntegratedJointPositionActionCfg(BaseActionCfg):
   """Position target integrated once per policy step: target <- clip(target + scale * a)
-  within the joint range, reset to the default pose (reference ``ctrl + action * 0.04``)."""
+  within the joint range, reset to the default pose (reference ``ctrl + action * 0.04``).
+  squash=True applies tanh to the raw action first (Brax postprocessing for a policy
+  that outputs pre-squash values, rsdr_mjwarp.rl.distributions.TanhGaussianDistribution)."""
+
+  squash: bool = False
 
   def __post_init__(self):
     self.transmission_type = TransmissionType.JOINT
@@ -169,7 +173,7 @@ class IntegratedJointPositionAction(BaseAction):
     return self._target
 
   def process_actions(self, actions: torch.Tensor):
-    super().process_actions(actions)  # processed = scale * a (offset 0)
+    super().process_actions(torch.tanh(actions) if self.cfg.squash else actions)  # processed = scale * a
     self._target = torch.clamp(self._target + self._processed_actions, self._lo, self._hi)
 
   def apply_actions(self) -> None:
@@ -258,7 +262,9 @@ def _cube_out_of_bounds(env, object_name: str = "cube") -> torch.Tensor:
   return torch.any(pos.abs() > 1.0, dim=-1) | (pos[:, 2] < 0.0)
 
 
-def fr3_pick_cube_ref_env_cfg(play: bool = False, adapter=None, gripper: str = "absolute", grasp_bonus: float = 0.0):
+def fr3_pick_cube_ref_env_cfg(
+  play: bool = False, adapter=None, gripper: str = "absolute", grasp_bonus: float = 0.0, squash: bool = False
+):
   """Reference PandaPickCube task definition on the FR3 scene (see module docstring).
 
   gripper="absolute" (default) commands the finger opening directly, 0.02 + 0.02 a
@@ -270,11 +276,13 @@ def fr3_pick_cube_ref_env_cfg(play: bool = False, adapter=None, gripper: str = "
   cfg = fr3_pick_cube_env_cfg(play=play, adapter=adapter)
   cfg.scene.entities["cube"] = EntityCfg(spec_fn=get_ref_box_spec)
   _ref_workspace(cfg)
+  if squash and gripper != "integrated":
+    raise ValueError("squash=True needs gripper='integrated' (every action dim goes through tanh)")
   if gripper == "integrated":
     cfg.actions = {
       "joint_pos": IntegratedJointPositionActionCfg(
         entity_name="robot", actuator_names=(*ARM_JOINTS, "finger_joint1"), preserve_order=True,
-        scale=REF_ACTION_SCALE,
+        scale=REF_ACTION_SCALE, squash=squash,
       )
     }
   elif gripper == "absolute":

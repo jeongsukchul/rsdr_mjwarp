@@ -74,8 +74,7 @@ register_mjlab_task(
 for _suffix, _kw, _dist in (
   ("IntGrip", {"gripper": "integrated"}, None),
   ("GraspBonus", {"grasp_bonus": 0.25}, None),
-  ("IntGrip-Tanh", {"gripper": "integrated"}, "tanh"),
-  ("Tanh", {}, "tanh"),
+  ("IntGrip-Tanh", {"gripper": "integrated", "squash": True}, "tanh"),
 ):
   register_mjlab_task(
     task_id=f"Rsdr-FR3-PickCube-{_suffix}",
