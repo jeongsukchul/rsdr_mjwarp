@@ -1,6 +1,6 @@
 # Phase 2 보고 — FR3 + Franka Hand (작성 중, 2026-11-27)
 
-상태: 모델·DR adapter·평가·테스트 완료. 첫 태스크 정의(mjlab lift-cube 보상)로는 큐브를 집지 못해(§6) 태스크를 JAX 원본 PandaPickCube 정의로 바꿈(§2). NoDR / UDR / RSDR × 3 seed 학습 진행 중(`runs/fr3_ref`). 벤치마크 매트릭스 A–E는 학습이 끝나 GPU가 비면 측정.
+상태: 모델·DR adapter·평가·테스트 완료. 첫 태스크 정의(mjlab lift-cube 보상)로는 큐브를 집지 못해(§6) 태스크를 JAX 원본 PandaPickCube 정의로 바꿈(§2). NoDR / UDR / RSDR × 3 seed 학습 진행 중(`runs/fr3_box`, 2026-11-27 22:21 시작). 벤치마크 매트릭스 A–E는 학습이 끝나 GPU가 비면 측정.
 
 ## 1. 모델 (`src/rsdr_mjwarp/assets/fr3_hand.py`)
 - FR3 v1: Menagerie `franka_fr3/fr3.xml`(commit 14ceccf). 이 기기에 FR3 v2 MJCF가 없어 v1 사용. 실제 보유 기기가 v2라면 같은 코드로 MJCF 경로만 바꾸면 됨.
@@ -90,6 +90,14 @@
    | 8 × 32 | 162 | 0.14 | 0.12 | 0.57 |
    | 8 × 32, entropy 0.02 | 146 | 0 | 0.029 | 3.30 (발산) |
    → 8 × 32를 기본으로 함. iteration당 learning time은 0.33 s → 약 2.5 s(GPU 공유 상태 측정)로 늘어남.
+6. **재현 안 됨**: 같은 설정의 본 실행(NoDR·UDR seed 0, 2000 iteration 예정)은 500 iteration까지 성공률 0, 큐브 높이 0.02. 5의 성공은 우연(학습이 비결정적이라 같은 seed라도 다름). 중단.
+7. **원본과 남은 차이 두 가지를 맞춤**: (a) 상자: 원본은 4 × 4 × 6 cm(중심 높이 3 cm, 0.096 kg, 마찰 (1, 0.03, 0.003)). 4 cm 정육면체는 손가락 끝을 바닥 가까이 내려야 함. 상자와 위치 범위(x 0.3–0.7, y ±0.2, 목표 z 0.23–0.43)를 원본대로. (b) 관측 noise: mjlab은 actor 관측에 noise(큐브 위치 ±1 cm, 관절 속도 ±1.5 rad/s)를 넣지만 원본은 없음. box_target은 손이 상자 1.2 cm 안에 들어가야 켜지므로 ±1 cm noise가 방해. noise 끔.
+   NoDR, 400 iteration, seed 2개:
+   | 정책 분포 | seed 0 | seed 1 |
+   |---|---|---|
+   | Gaussian | 250: 성공률 0.11, 400: 0.59 (학습 중 상자 높이 0.03 → 0.18) | 0 (높이 0.029 유지) |
+   | Beta | 0 | 0 |
+   → Gaussian으로 본 실험(`runs/fr3_box`, 2000 iteration). 잡기 발견이 여전히 seed에 따라 갈림(1/2). 방법 간 비교에서 이 우연이 섞일 수 있으므로 결과에 실행별로 발견 여부를 함께 적음.
 
 ### 6.1 ξ 범위 중 물리적으로 불가능한 영역
 같은 스크립트로 손을 큐브에 맞춰 집어 올린 결과(world 4개, 나머지 ξ는 nominal):
