@@ -1,6 +1,6 @@
 # Phase 2 보고 — FR3 + Franka Hand (작성 중, 2026-11-27)
 
-상태: 모델·태스크·DR adapter·평가·테스트 완료. NoDR / UDR / RSDR × 3 seed 학습 진행 중(`runs/fr3`). 벤치마크 매트릭스 A–E는 학습이 끝나 GPU가 비면 측정. 결과 절은 그 뒤 채움.
+상태: 모델·DR adapter·평가·테스트 완료. 첫 태스크 정의(mjlab lift-cube 보상)로는 큐브를 집지 못해(§6) 태스크를 JAX 원본 PandaPickCube 정의로 바꿈(§2). NoDR / UDR / RSDR × 3 seed 학습 진행 중(`runs/fr3_ref`). 벤치마크 매트릭스 A–E는 학습이 끝나 GPU가 비면 측정.
 
 ## 1. 모델 (`src/rsdr_mjwarp/assets/fr3_hand.py`)
 - FR3 v1: Menagerie `franka_fr3/fr3.xml`(commit 14ceccf). 이 기기에 FR3 v2 MJCF가 없어 v1 사용. 실제 보유 기기가 v2라면 같은 코드로 MJCF 경로만 바꾸면 됨.
@@ -16,11 +16,25 @@
 - 팔: fr3.xml의 position actuator 그대로(kp 4500/3500/2000, kv 450/350/200), mjlab `XmlActuatorCfg`로 감쌈.
 
 ## 2. 태스크 (`src/rsdr_mjwarp/tasks/fr3.py`)
+### 2.0 `Rsdr-FR3-PickCube` = JAX 원본 PandaPickCube 정의 (본 실험)
+장면·큐브·lifting command·성공 지표는 아래 2.1의 mjlab cfg를 그대로 쓰고, 행동·보상·종료·관측을 원본(`custom_envs/manipulation/franka_emika_panda/pick.py`)과 같게 함.
+| 항목 | 원본 PandaPickCube | FR3 |
+|---|---|---|
+| 행동 | `ctrl ← clip(ctrl + 0.04 a)` (적분형) | 같음: 팔 7 + 손가락 1 관절 목표를 policy step마다 0.04 a씩 누적, 관절 범위로 clip, reset 때 home으로 |
+| 보상 (가중치) | gripper_box 0.4, box_target 0.8 (손이 큐브 1.2 cm 안에 한 번 들어간 뒤부터), no_floor_collision 0.025, robot_target_qpos 0.03 | 같음. 각 항 식도 같음 (`1 − tanh(5·거리)` 등) |
+| episode | 300 step (6 s), 큐브가 \|pos\| > 1 또는 z < 0이면 종료 | 같음 |
+| 관측 추가 | ctrl − qpos, 큐브 회전 | 같음 (mjlab 관측에 추가) |
+| 큐브 | 4 × 4 × 6 cm, 0.096 kg, 방향 고정 | 4 cm 정육면체, 0.1 kg, 방향 고정 |
+| sampler 점수 | step 평균 보상 × 1 (`reward_scale_for_sampler` 기본값) | 같음 (step당 최대 1.255) |
+| PPO | Brax: 1024 env × 10 step, 8 epoch × 32 minibatch, γ 0.97, 200M step | RSL-RL: 4096 env × 24 step, 8 epoch × 32 minibatch, γ 0.97, 2000 iteration = 197M step |
+- PPO epoch·minibatch는 mjlab 기본값(5 × 4)으로는 학습되지 않아 바꿈(§6).
+
+### 2.1 `Rsdr-FR3-PickCube-MjlabReward` (첫 정의, 기록용)
 - `Rsdr-FR3-PickCube`: mjlab `make_lift_cube_env_cfg`(Yam lift-cube의 공통 cfg) + FR3 entity. Yam cfg에서 바꾼 것:
   | 항목 | Yam | FR3 |
   |---|---|---|
   | 큐브 | 4 cm, 0.05 kg | 4 cm, 0.1 kg (원본 box 0.096 kg) |
-  | 큐브 위치 x / y | 0.2–0.4 / ±0.2 | 0.45–0.65 / ±0.15 |
+  | 큐브 위치 x / y / yaw | 0.2–0.4 / ±0.2 / ±180° | 0.45–0.65 / ±0.15 / 0 (원본처럼 고정) |
   | 목표 x / y / z | 0.3–0.5 / ±0.2 / 0.2–0.4 | 0.45–0.65 / ±0.15 / 0.2–0.4 |
   | 목표 재샘플 | 8–12 s | episode당 1회(reset 때만) |
   | episode | 20 s | 10 s (500 policy step) |
@@ -45,8 +59,8 @@
 - critic: ξ를 domain 기준 [−1, 1]로 정규화해 privileged 관측으로 추가. actor 관측은 mjlab lift-cube 그대로(관절 위치·속도, ee→큐브, 큐브→목표, 직전 action).
 
 ## 4. sampler·평가
-- 점수 J = episode 평균 max(raw reward, 0) / 3. pick reward는 step당 최대 3(lift ≤ 2, lift_precise ≤ 1)이므로 원본과 같은 [0, 1] 범위가 되어 β = −10의 의미가 같음.
-- per-episode ξ, 4096 episode마다 GMMVI update. reset이 동기화되어 있으면 각 episode는 직전 update 전에 queue된 ξ로 시작하므로, 현재 sampler 상태의 episode만 쓰면 episode 묶음 3개 중 2개를 버리게 됨(smoke 실행에서 확인: update가 1,500 step마다). 해결:
+- 점수 J = episode 평균 max(raw reward, 0) × scale. 본 실험(§2.0)은 원본과 같이 scale 1(step당 최대 1.255). mjlab 보상 정의(§2.1)는 step당 최대 3이라 1/3.
+- per-episode ξ, 4096 episode마다 GMMVI update(episode 300 step이므로 약 12.5 iteration마다). reset이 동기화되어 있으면 각 episode는 직전 update 전에 queue된 ξ로 시작하므로, 현재 sampler 상태의 episode만 쓰면 episode 묶음 3개 중 2개를 버리게 됨(smoke 실행에서 확인: update가 1,500 step마다). 해결:
   - 한 단계 전 sampler 상태에서 뽑힌 episode도 사용(`per_episode_max_lag=1`). 그 상태의 GMM(means, chols)을 보관해 importance weight의 background density를 정확히 계산(원 GMMVI의 sample DB 재사용과 같은 구조).
   - update 뒤에는 아직 적용 전인 queue의 ξ를 새 sampler에서 다시 뽑음.
   - toy target에서 lag 0 / 1 / 2의 최종 TV(seed 3개): cartpole 형태 β=−10 0.006–0.031 / 0.007–0.015 / 0.007–0.010, cos2d β=−10 0.014–0.029 / 0.014–0.030 / 0.014–0.029 → 차이 없음(`tests/unit/test_gmmvi_lagged_samples.py`).
@@ -64,8 +78,33 @@
 | mjlab CLI | `train`의 tyro가 cfg 안 객체를 생성자 기본값으로 다시 만듦 → Reach adapter를 하위 클래스로 둠. 세 태스크 모두 CLI를 거친 뒤 adapter가 맞는지 확인 |
 - 단위·GPU 테스트 전체: 67개 통과(slow 제외, 9개). lag 수렴 테스트(slow 2개)도 통과.
 
-## 6. 결과 (학습 끝난 뒤 작성)
+## 6. 학습이 안 되던 원인과 수정 (2026-11-27)
+1. **mjlab lift-cube 보상, 큐브 yaw ±180°** (`runs/fr3`, 3000 iteration): NoDR·UDR 모두 성공률 0, 큐브 높이 0.0236 m(바닥). return 620은 손을 큐브 근처에 두는 보상뿐. 이 실행들은 중단.
+2. **물리 확인** (`scripts/check_fr3_grasp.py`, IK로 큐브 위 → 하강 → 닫기 → 들기): 손을 큐브 yaw에 맞추면 8개 world 모두 0.26 m까지 듦 → 물리는 정상. 손 방향을 고정하면 면이 손가락과 맞은 큐브만 집힘. 원본은 큐브 방향이 고정이므로 yaw를 0으로 고정.
+3. **yaw 0 + mjlab 보상** (330 iteration): 여전히 손만 큐브에 감(성공률 0). 원본 태스크 정의로 교체(§2.0).
+4. **원본 정의 + mjlab PPO(5 epoch × 4 minibatch)** (1000 iteration = 98M step): return 148, 성공률 0, 큐브 높이 0.020 → 손만 큐브에 감. 원본 JAX 결과(PandaPickCubeOrientation, 205M step)는 return 200–216이고 영상에서 큐브를 듦.
+5. **PPO update 강도**: Brax는 sample 10k당 gradient step 256회, RSL-RL 기본은 98k당 20회(약 100배 적음). 같은 NoDR seed 0, 250 iteration에서:
+   | PPO | return mean | 성공률 | 큐브 높이 (학습 중) | action std |
+   |---|---:|---:|---:|---:|
+   | 5 epoch × 4 minibatch | 148 | 0 | 0.020 | 0.37 |
+   | 8 × 32 | 162 | 0.14 | 0.12 | 0.57 |
+   | 8 × 32, entropy 0.02 | 146 | 0 | 0.029 | 3.30 (발산) |
+   → 8 × 32를 기본으로 함. iteration당 learning time은 0.33 s → 약 2.5 s(GPU 공유 상태 측정)로 늘어남.
 
-## 7. 벤치마크 매트릭스 A–E (GPU 단독 측정 후 작성)
+### 6.1 ξ 범위 중 물리적으로 불가능한 영역
+같은 스크립트로 손을 큐브에 맞춰 집어 올린 결과(world 4개, 나머지 ξ는 nominal):
+| 큐브 질량 배율 | pad 마찰 | 들림 |
+|---|---|---|
+| ≤ 2 | 1.0 | 4/4 |
+| 2 | 0.5 | 3/4 |
+| 3 | 1.0 / 1.25 | 3/4 / 4/4 |
+| ≥ 3 | 0.5 | 0/4 |
+| 4 | 0.75 | 0/4 |
+| 6 | 0.75 / 1.0 / 1.25 | 0/4 |
+그리퍼 조임 힘은 약 7 N(gain 350 × 2 cm). 원본 MJX Panda 그리퍼도 gain 350으로 같아서 원본 범위(질량 0.5–6배)에도 같은 불가능 영역이 있음. 원본과 같은 범위를 유지하고, 결과에서 이 영역을 따로 표시함.
 
-## 8. 남은 일
+## 7. 결과 (학습 끝난 뒤 작성)
+
+## 8. 벤치마크 매트릭스 A–E (GPU 단독 측정 후 작성)
+
+## 9. 남은 일
