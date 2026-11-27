@@ -37,10 +37,28 @@ for _name, _dist in (("HetStd", "hetstd"), ("Beta", "beta")):
     runner_cls=RsdrRunner,
   )
 
-from rsdr_mjwarp.tasks.fr3 import fr3_pick_cube_env_cfg, fr3_reach_env_cfg, fr3_runner_cfg  # noqa: E402
+from rsdr_mjwarp.tasks.fr3 import (  # noqa: E402
+  fr3_pick_cube_env_cfg,
+  fr3_pick_cube_ref_env_cfg,
+  fr3_reach_env_cfg,
+  fr3_runner_cfg,
+)
 
+# Reference task definition (playground PandaPickCube): gamma 0.97 as the reference PPO,
+# score scale 1 (reference reward_scale_for_sampler), 2000 iterations x 4096 envs x 24
+# steps = 197M steps (reference: 200M).
 register_mjlab_task(
   task_id="Rsdr-FR3-PickCube",
+  env_cfg=fr3_pick_cube_ref_env_cfg(),
+  play_env_cfg=fr3_pick_cube_ref_env_cfg(play=True),
+  rl_cfg=fr3_runner_cfg(
+    "rsdr_fr3_pick_cube_ref", "fr3_pick", success_command="lift_height", sampler_reward_scale=1.0, gamma=0.97,
+    max_iterations=2000,
+  ),
+  runner_cls=RsdrRunner,
+)
+register_mjlab_task(
+  task_id="Rsdr-FR3-PickCube-MjlabReward",
   env_cfg=fr3_pick_cube_env_cfg(),
   play_env_cfg=fr3_pick_cube_env_cfg(play=True),
   rl_cfg=fr3_runner_cfg("rsdr_fr3_pick_cube", "fr3_pick", success_command="lift_height"),

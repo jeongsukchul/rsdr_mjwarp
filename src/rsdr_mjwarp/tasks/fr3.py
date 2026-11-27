@@ -1,8 +1,14 @@
 """FR3 + Franka Hand tasks built from mjlab's lift-cube cfg (mjlab is not modified).
 
-Rsdr-FR3-PickCube   mjlab ``make_lift_cube_env_cfg`` (staged reach/lift reward, lifting
-                    command, joint-position action) with the FR3 entity, an FR3 workspace
-                    and RSDR terms. Every change from the Yam lift-cube cfg is listed below.
+Rsdr-FR3-PickCube   the reference task (playground PandaPickCube, as used by the JAX RSDR
+                    code) on FR3: integrated joint-position actions ``ctrl <- clip(ctrl +
+                    0.04 a)``, its four reward terms and weights, 300-step episodes, cube
+                    out-of-bounds termination. Scene, lifting command and success metric
+                    come from mjlab's lift-cube cfg.
+Rsdr-FR3-PickCube-MjlabReward
+                    mjlab ``make_lift_cube_env_cfg`` as is (staged reach/lift reward,
+                    absolute joint-position action) with the FR3 entity. Its 3000-iteration
+                    runs never grasped the cube (docs/reports/phase2_fr3.md), kept for record.
 Rsdr-FR3-Reach      same scene without the cube; the grasp site tracks a target position.
 
 xi is drawn per episode (pending xi applied by the reset term). Episodes end on time-out
@@ -18,7 +24,10 @@ from dataclasses import dataclass, fields
 
 import torch
 from mjlab.entity import EntityCfg
+from mjlab.actuator.actuator import TransmissionType
 from mjlab.envs.mdp.actions import JointPositionActionCfg
+from mjlab.envs.mdp.actions.actions import BaseAction, BaseActionCfg
+from mjlab.managers.termination_manager import TerminationTermCfg
 from mjlab.managers.command_manager import CommandTerm, CommandTermCfg
 from mjlab.managers.observation_manager import ObservationTermCfg
 from mjlab.managers.reward_manager import RewardTermCfg
@@ -27,7 +36,7 @@ from mjlab.sensor import ContactSensorCfg
 from mjlab.tasks.manipulation.config.yam.env_cfgs import get_cube_spec
 from mjlab.tasks.manipulation.config.yam.rl_cfg import yam_lift_cube_ppo_runner_cfg
 from mjlab.tasks.manipulation.lift_cube_env_cfg import make_lift_cube_env_cfg
-from mjlab.utils.lab_api.math import quat_apply, quat_inv, sample_uniform
+from mjlab.utils.lab_api.math import matrix_from_quat, quat_apply, quat_inv, sample_uniform
 
 from rsdr_mjwarp.assets.fr3_hand import ACTION_SCALE, ARM_JOINTS, GRASP_SITE, get_fr3_hand_cfg
 from rsdr_mjwarp.attach.adapters.fr3 import Fr3DynamicsAdapter, Fr3ReachAdapter
@@ -89,6 +98,141 @@ def fr3_pick_cube_env_cfg(play: bool = False, terminate_on_ground_contact: bool 
     cfg.observations["actor"].enable_corruption = False
     cfg.curriculum = {}
   return attach_rsdr(cfg, adapter or Fr3DynamicsAdapter())
+
+
+# Reference-style pick (playground PandaPickCube semantics, FR3 + Franka Hand).
+
+REF_ACTION_SCALE = 0.04  # reference ``action_scale``: ctrl change per policy step
+REF_EPISODE_STEPS = 300
+REF_REWARD_WEIGHTS = {"gripper_box": 0.4, "box_target": 0.8, "no_floor_collision": 0.025, "robot_target_qpos": 0.03}
+REF_REWARD_MAX = sum(REF_REWARD_WEIGHTS.values())  # 1.255 per step
+
+
+@dataclass(kw_only=True)
+class IntegratedJointPositionActionCfg(BaseActionCfg):
+  """Position target integrated once per policy step: target <- clip(target + scale * a)
+  within the joint range, reset to the default pose (reference ``ctrl + action * 0.04``)."""
+
+  def __post_init__(self):
+    self.transmission_type = TransmissionType.JOINT
+
+  def build(self, env) -> "IntegratedJointPositionAction":
+    return IntegratedJointPositionAction(self, env)
+
+
+class IntegratedJointPositionAction(BaseAction):
+  def __init__(self, cfg: IntegratedJointPositionActionCfg, env):
+    super().__init__(cfg=cfg, env=env)
+    data = self._entity.data
+    self._default = data.default_joint_pos[:, self._target_ids].clone()
+    limits = data.default_joint_pos_limits[:, self._target_ids]
+    self._lo, self._hi = limits[..., 0].clone(), limits[..., 1].clone()
+    self._target = self._default.clone()
+
+  @property
+  def target(self) -> torch.Tensor:
+    return self._target
+
+  def process_actions(self, actions: torch.Tensor):
+    super().process_actions(actions)  # processed = scale * a (offset 0)
+    self._target = torch.clamp(self._target + self._processed_actions, self._lo, self._hi)
+
+  def apply_actions(self) -> None:
+    self._entity.set_joint_position_target(self._target, joint_ids=self._target_ids)
+
+  def reset(self, env_ids: torch.Tensor | slice | None = None) -> None:
+    super().reset(env_ids)
+    idx = slice(None) if env_ids is None else env_ids
+    self._target[idx] = self._default[idx]
+
+
+def _target_minus_qpos(env, action_name: str = "joint_pos") -> torch.Tensor:
+  """Reference observation ``ctrl - qpos``: where the integrated target is."""
+  term = env.action_manager.get_term(action_name)
+  return term.target - env.scene["robot"].data.joint_pos[:, term.target_ids]
+
+
+def _cube_rot6(env, object_name: str = "cube") -> torch.Tensor:
+  """First two rows of the cube rotation matrix (reference ``xmat.ravel()[:6]``)."""
+  mat = matrix_from_quat(env.scene[object_name].data.root_link_quat_w)
+  return mat[:, :2, :].reshape(-1, 6)
+
+
+def _grasp_site_pos(env) -> torch.Tensor:
+  robot = env.scene["robot"]
+  return robot.data.site_pos_w[:, robot.find_sites(GRASP_SITE)[0]].squeeze(1)
+
+
+def _gripper_box(env, object_name: str = "cube") -> torch.Tensor:
+  dist = torch.norm(env.scene[object_name].data.root_link_pos_w - _grasp_site_pos(env), dim=-1)
+  return 1.0 - torch.tanh(5.0 * dist)
+
+
+class _BoxTarget:
+  """Reference ``box_target * reached_box``: bring-to-target reward, on only after the
+  grasp site has once come within 1.2 cm of the cube in this episode."""
+
+  _IDENTITY6 = torch.tensor([1.0, 0.0, 0.0, 0.0, 1.0, 0.0])
+
+  def __init__(self, cfg, env):
+    self.reached = torch.zeros(env.num_envs, dtype=torch.bool, device=env.device)
+    self._eye = self._IDENTITY6.to(env.device)
+
+  def __call__(self, env, command_name: str, object_name: str = "cube") -> torch.Tensor:
+    cube = env.scene[object_name].data.root_link_pos_w
+    self.reached |= torch.norm(cube - _grasp_site_pos(env), dim=-1) < 0.012
+    target = env.command_manager.get_term(command_name).target_pos
+    pos_err = torch.norm(target - cube, dim=-1)
+    rot_err = torch.norm(_cube_rot6(env, object_name) - self._eye, dim=-1)  # target orientation: identity
+    return (1.0 - torch.tanh(5.0 * (0.9 * pos_err + 0.1 * rot_err))) * self.reached
+
+  def reset(self, env_ids=None) -> None:
+    self.reached[slice(None) if env_ids is None else env_ids] = False
+
+
+def _no_floor_collision(env, sensor_name: str) -> torch.Tensor:
+  found = env.scene[sensor_name].data.found
+  return 1.0 - torch.any(found > 0, dim=-1).float()
+
+
+def _robot_target_qpos(env) -> torch.Tensor:
+  robot = env.scene["robot"]
+  ids = robot.find_joints(ARM_JOINTS, preserve_order=True)[0]
+  err = robot.data.joint_pos[:, ids] - robot.data.default_joint_pos[:, ids]
+  return 1.0 - torch.tanh(torch.norm(err, dim=-1))
+
+
+def _cube_out_of_bounds(env, object_name: str = "cube") -> torch.Tensor:
+  pos = env.scene[object_name].data.root_link_pos_w - env.scene.env_origins
+  return torch.any(pos.abs() > 1.0, dim=-1) | (pos[:, 2] < 0.0)
+
+
+def fr3_pick_cube_ref_env_cfg(play: bool = False, adapter=None):
+  """Reference PandaPickCube task definition on the FR3 scene (see module docstring)."""
+  cfg = fr3_pick_cube_env_cfg(play=play, adapter=adapter)
+  names = (*ARM_JOINTS, "finger_joint1")
+  cfg.actions = {
+    "joint_pos": IntegratedJointPositionActionCfg(
+      entity_name="robot", actuator_names=names, preserve_order=True, scale=REF_ACTION_SCALE
+    )
+  }
+  for group in ("actor", "critic"):
+    terms = cfg.observations[group].terms
+    terms["target_minus_qpos"] = ObservationTermCfg(func=_target_minus_qpos)
+    terms["cube_rot6"] = ObservationTermCfg(func=_cube_rot6)
+  w = REF_REWARD_WEIGHTS
+  cfg.rewards = {
+    "gripper_box": RewardTermCfg(func=_gripper_box, weight=w["gripper_box"]),
+    "box_target": RewardTermCfg(func=_BoxTarget, weight=w["box_target"], params={"command_name": "lift_height"}),
+    "no_floor_collision": RewardTermCfg(
+      func=_no_floor_collision, weight=w["no_floor_collision"], params={"sensor_name": "ee_ground_collision"}
+    ),
+    "robot_target_qpos": RewardTermCfg(func=_robot_target_qpos, weight=w["robot_target_qpos"]),
+  }
+  cfg.curriculum = {}  # mjlab's curriculum ramps a reward term that is not used here
+  cfg.terminations["cube_out_of_bounds"] = TerminationTermCfg(func=_cube_out_of_bounds)
+  cfg.episode_length_s = round(REF_EPISODE_STEPS * cfg.decimation * cfg.sim.mujoco.timestep, 9)
+  return cfg
 
 
 # Reach: target position for the grasp site, no cube.
@@ -186,12 +330,15 @@ def _with_rsdr(base, rsdr: RsdrCfg) -> RsdrRunnerCfg:
   return RsdrRunnerCfg(**{f.name: getattr(base, f.name) for f in fields(base)}, rsdr=rsdr, check_for_nan=False)
 
 
-def fr3_runner_cfg(experiment: str, adapter: str, success_command: str = "") -> RsdrRunnerCfg:
+def fr3_runner_cfg(
+  experiment: str, adapter: str, success_command: str = "", sampler_reward_scale: float = 1.0 / 3.0, gamma: float | None = None,
+  max_iterations: int = 3000,
+) -> RsdrRunnerCfg:
   """mjlab's Yam lift-cube PPO settings; xi per episode, physically consistent set_const."""
   cfg = yam_lift_cube_ppo_runner_cfg()
   cfg.experiment_name = experiment
   cfg.logger = "tensorboard"
-  cfg.max_iterations = 3000
+  cfg.max_iterations = max_iterations
   cfg.save_interval = 250
   rsdr = RsdrCfg(
     adapter=adapter,
@@ -200,9 +347,10 @@ def fr3_runner_cfg(experiment: str, adapter: str, success_command: str = "") -> 
     init_at_random_ep_len=False,  # synchronized resets (see module docstring)
     per_episode_batch=4096,
     per_episode_max_lag=1,  # synchronized resets: see RsdrCfg.per_episode_max_lag
-    # Pick reward per step is in [-, 3] (lift <= 2, lift_precise <= 1): J = mean max(r, 0)/3
-    # keeps the reference's [0, 1] score scale, so beta = -10 means the same.
-    sampler_reward_scale=1.0 / 3.0,
+    # Score J = episode mean of max(raw reward, 0) * scale. Reference-style pick: scale 1
+    # (the reference's ``reward_scale_for_sampler``; per-step reward <= 1.255). mjlab
+    # lift reward (<= 3 per step): 1/3, which keeps J in [0, 1].
+    sampler_reward_scale=sampler_reward_scale,
     eval_interval=250,
     eval_num_seeds=4,
     eval_seed_batch=4,
@@ -210,5 +358,7 @@ def fr3_runner_cfg(experiment: str, adapter: str, success_command: str = "") -> 
     eval_num_points=1024,
     eval_success_command=success_command,
   )
+  if gamma is not None:
+    cfg.algorithm.gamma = gamma
   return _with_rsdr(cfg, rsdr)
 

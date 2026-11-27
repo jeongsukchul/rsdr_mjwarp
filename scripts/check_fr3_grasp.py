@@ -45,6 +45,7 @@ def main():
   ap.add_argument("--num-envs", type=int, default=4)
   ap.add_argument("--xi", type=float, nargs=4, default=None, help="cube_mass, pad_friction, damping, kp")
   ap.add_argument("--align", action="store_true", help="vertical hand yawed to the cube")
+  ap.add_argument("--task", choices=("ref", "mjlab"), default="ref", help="ref: integrated delta actions (Rsdr-FR3-PickCube)")
   ap.add_argument("--grasp-dz", type=float, default=0.0, help="grasp site height above the cube center")
   args = ap.parse_args()
 
@@ -55,10 +56,10 @@ def main():
   from rsdr_mjwarp.assets.fr3_hand import ACTION_SCALE, ARM_JOINTS, GRASP_SITE, HOME_ARM_QPOS, PAD_GEOMS
   from rsdr_mjwarp.attach.adapters.fr3 import Fr3DynamicsAdapter
   from rsdr_mjwarp.attach.terms import RsdrEnvState
-  from rsdr_mjwarp.tasks.fr3 import fr3_pick_cube_env_cfg
+  from rsdr_mjwarp.tasks.fr3 import REF_ACTION_SCALE, fr3_pick_cube_env_cfg, fr3_pick_cube_ref_env_cfg
 
   adapter = Fr3DynamicsAdapter()
-  cfg = fr3_pick_cube_env_cfg(adapter=adapter)
+  cfg = (fr3_pick_cube_ref_env_cfg if args.task == "ref" else fr3_pick_cube_env_cfg)(adapter=adapter)
   cfg.scene.num_envs = args.num_envs
   cfg.observations["actor"].enable_corruption = False
   env = RslRlVecEnvWrapper(ManagerBasedRlEnv(cfg=cfg, device=DEVICE))
@@ -119,7 +120,7 @@ def main():
     for k in range(n):
       rot = rz(rel[k]) @ zdown if args.align else down
       q, e = ik(m, d, site_id, qadr, target_local[k], rot, q_home)
-      a[k, :7] = (q - np.array(HOME_ARM_QPOS)) / ACTION_SCALE[ARM_JOINTS[0]]
+      a[k, :7] = q if args.task == "ref" else (q - np.array(HOME_ARM_QPOS)) / ACTION_SCALE[ARM_JOINTS[0]]
       errs.append(e)
     return a, max(errs)
 
@@ -128,15 +129,23 @@ def main():
   at = cube_local + np.array([0, 0, args.grasp_dz])
   lift = cube_local + np.array([0, 0, 0.25])
   plans = []
-  for name, tgt, grip, steps in (("pregrasp", above, 1.0, 75), ("descend", at, 1.0, 75), ("close", at, -1.0, 50), ("lift", lift, -1.0, 100)):
+  # ref: a = desired absolute joint targets, turned into integrated steps of at most 0.04.
+  for name, tgt, grip, steps in (("pregrasp", above, 1.0, 60), ("descend", at, 1.0, 60), ("close", at, -1.0, 40), ("lift", lift, -1.0, 100)):
     a, e = arm_action(tgt)
-    a[:, 7] = grip
+    a[:, 7] = (0.04 if grip > 0 else 0.0) if args.task == "ref" else grip
     plans.append((name, torch.tensor(a, device=DEVICE), steps, e))
 
+  term = u.action_manager.get_term("joint_pos")
+  rm = u.reward_manager
   for name, a, steps, e in plans:
-    max_abs = float(a[:, :7].abs().max())
+    max_abs = 0.0
+    rsum = torch.zeros(n, len(rm.active_terms), device=DEVICE)
     for _ in range(steps):
-      env.step(a)
+      act = torch.clamp((a - term.target) / REF_ACTION_SCALE, -1.0, 1.0) if args.task == "ref" else a
+      max_abs = max(max_abs, float(act[:, :7].abs().max()))
+      env.step(act)
+      rsum += rm.term_rewards / u.step_dt
+    print(f"  rewards/step (mean over worlds) {dict(zip(rm.active_terms, (rsum.mean(0) / steps).cpu().numpy().round(3)))}")
     pad_cube = 0
     cz = (cube.data.root_link_pos_w[:, 2] - u.scene.env_origins[:, 2]).cpu().numpy()
     site = robot.data.site_pos_w[:, robot.find_sites(GRASP_SITE)[0]].squeeze(1).cpu().numpy() - env_origin
