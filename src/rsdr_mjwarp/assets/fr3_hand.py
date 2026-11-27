@@ -48,6 +48,7 @@ GRASP_SITE = "grasp_site"
 # Real FR3 hand mounting: -45 deg about the flange z axis.
 _HAND_QUAT = (math.cos(math.pi / 8), 0.0, 0.0, -math.sin(math.pi / 8))
 _FINGER_OPEN = 0.04
+FINGER_OPEN = _FINGER_OPEN  # finger_joint1 range is [0, FINGER_OPEN]
 
 # Home pose: the reference PandaPickCube home (joint2 0.3, joint6 2.0), gripper open.
 HOME_ARM_QPOS = (0.0, 0.3, 0.0, -1.57079, 0.0, 2.0, -0.7853)

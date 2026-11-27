@@ -39,7 +39,7 @@ from mjlab.tasks.manipulation.config.yam.rl_cfg import yam_lift_cube_ppo_runner_
 from mjlab.tasks.manipulation.lift_cube_env_cfg import make_lift_cube_env_cfg
 from mjlab.utils.lab_api.math import matrix_from_quat, quat_apply, quat_inv, sample_uniform
 
-from rsdr_mjwarp.assets.fr3_hand import ACTION_SCALE, ARM_JOINTS, GRASP_SITE, get_fr3_hand_cfg
+from rsdr_mjwarp.assets.fr3_hand import ACTION_SCALE, ARM_JOINTS, FINGER_OPEN, GRASP_SITE, get_fr3_hand_cfg
 from rsdr_mjwarp.attach.adapters.fr3 import Fr3DynamicsAdapter, Fr3ReachAdapter
 from rsdr_mjwarp.attach.terms import attach_rsdr
 from rsdr_mjwarp.rl.config import RsdrCfg, RsdrRunnerCfg
@@ -242,17 +242,37 @@ def _cube_out_of_bounds(env, object_name: str = "cube") -> torch.Tensor:
   return torch.any(pos.abs() > 1.0, dim=-1) | (pos[:, 2] < 0.0)
 
 
-def fr3_pick_cube_ref_env_cfg(play: bool = False, adapter=None):
-  """Reference PandaPickCube task definition on the FR3 scene (see module docstring)."""
+def fr3_pick_cube_ref_env_cfg(play: bool = False, adapter=None, gripper: str = "absolute"):
+  """Reference PandaPickCube task definition on the FR3 scene (see module docstring).
+
+  gripper="absolute" (default) commands the finger opening directly, 0.02 + 0.02 a
+  (a = 1 open, -1 closed), instead of integrating it like the arm. With the integrated
+  gripper the target sits clipped at fully open once the policy mean is positive, and
+  exploration noise no longer closes it: 3 of 3 runs held the open gripper around the
+  box for 750 iterations (docs/reports/phase2_fr3.md). "integrated" is the reference.
+  """
   cfg = fr3_pick_cube_env_cfg(play=play, adapter=adapter)
   cfg.scene.entities["cube"] = EntityCfg(spec_fn=get_ref_box_spec)
   _ref_workspace(cfg)
-  names = (*ARM_JOINTS, "finger_joint1")
-  cfg.actions = {
-    "joint_pos": IntegratedJointPositionActionCfg(
-      entity_name="robot", actuator_names=names, preserve_order=True, scale=REF_ACTION_SCALE
-    )
-  }
+  if gripper == "integrated":
+    cfg.actions = {
+      "joint_pos": IntegratedJointPositionActionCfg(
+        entity_name="robot", actuator_names=(*ARM_JOINTS, "finger_joint1"), preserve_order=True,
+        scale=REF_ACTION_SCALE,
+      )
+    }
+  elif gripper == "absolute":
+    half = 0.5 * FINGER_OPEN
+    cfg.actions = {
+      "joint_pos": IntegratedJointPositionActionCfg(
+        entity_name="robot", actuator_names=ARM_JOINTS, preserve_order=True, scale=REF_ACTION_SCALE
+      ),
+      "gripper": JointPositionActionCfg(
+        entity_name="robot", actuator_names=("finger_joint1",), scale=half, offset=half, use_default_offset=False
+      ),
+    }
+  else:
+    raise ValueError(f"gripper must be 'absolute' or 'integrated', got {gripper!r}")
   for group in ("actor", "critic"):
     terms = cfg.observations[group].terms
     terms["target_minus_qpos"] = ObservationTermCfg(func=_target_minus_qpos)

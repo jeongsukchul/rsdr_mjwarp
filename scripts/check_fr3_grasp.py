@@ -132,7 +132,7 @@ def main():
   # ref: a = desired absolute joint targets, turned into integrated steps of at most 0.04.
   for name, tgt, grip, steps in (("pregrasp", above, 1.0, 60), ("descend", at, 1.0, 60), ("close", at, -1.0, 40), ("lift", lift, -1.0, 100)):
     a, e = arm_action(tgt)
-    a[:, 7] = (0.04 if grip > 0 else 0.0) if args.task == "ref" else grip
+    a[:, 7] = grip  # absolute gripper command in both tasks: 1 open, -1 closed
     plans.append((name, torch.tensor(a, device=DEVICE), steps, e))
 
   term = u.action_manager.get_term("joint_pos")
@@ -141,7 +141,9 @@ def main():
     max_abs = 0.0
     rsum = torch.zeros(n, len(rm.active_terms), device=DEVICE)
     for _ in range(steps):
-      act = torch.clamp((a - term.target) / REF_ACTION_SCALE, -1.0, 1.0) if args.task == "ref" else a
+      act = a.clone()
+      if args.task == "ref":  # arm: integrated steps of at most 0.04 rad toward the IK targets
+        act[:, :7] = torch.clamp((a[:, :7] - term.target) / REF_ACTION_SCALE, -1.0, 1.0)
       max_abs = max(max_abs, float(act[:, :7].abs().max()))
       env.step(act)
       rsum += rm.term_rewards / u.step_dt
