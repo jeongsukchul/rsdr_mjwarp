@@ -50,8 +50,34 @@
   CVaR10 and min, worst region improves, sampler mass moves there). Tolerances are set
   from the measured JAX seed spread.
 
-## Phase 2 / 3 (after Phase 1)
-- FR3: compose mjlab Lift-Cube (Yam) cfg with an FR3 + Franka Hand entity; per-episode xi;
-  slow/fast split; batched set_const; benchmark matrix A-E.
+## Phase 2 — FR3 + Franka Hand (started 2026-11-27; user: "proceed with the proposals")
+Decisions:
+- Phase 1 passed (RSDR effect reproduced); the UDR-min gap is checked in parallel with a
+  config-only policy distribution ablation (HetStd / Beta, UDR x 3 seeds).
+- Model: FR3 v1 (Menagerie `franka_fr3`, commit 14ceccf; v2 is not available locally)
+  + `franka_emika_panda/hand.xml`, composed in memory with MjSpec (no copied assets).
+  Collision as Menagerie MJX Panda (the reference's model): arm meshes off, hand capsule
+  vs floor, 5 pad boxes per finger with priority 1 (pad friction governs the contact).
+  Gripper: joint position actuator on finger_joint1 (MJX Panda gains), equality-coupled.
+- set_const: `consistent` by default (contact makes derived constants matter);
+  `jax_compat` kept for comparison. set_const runs only when a slow (mass) xi changes.
+- Tasks: `Rsdr-FR3-PickCube` = mjlab lift-cube cfg with the FR3 entity (staged reward,
+  lifting command, joint-position action); `Rsdr-FR3-Reach` as the first sanity task.
+  Episodes end on time-out only (10 s), one cube pose/target per episode, so resets are
+  synchronized and set_const runs once per episode boundary (work order 6.3).
+- xi (4-D, ranges of the JAX PandaPickCube dr_range, one scalar per group): cube mass x
+  [0.5, 6] (slow, inertia scaled too), pad friction [0.5, 1.25] (both pads), joint damping
+  x [0.9, 1.1], arm kp x [0.9, 1.1]. Optional per-link mass groups. Name-based indices;
+  regression tests for both reference bugs.
+- Sampler score: J = episode mean of max(raw reward, 0) / 3 (pick reward <= 3 per step), so
+  beta = -10 keeps the reference meaning. Per-episode updates with 4096 episodes; episodes
+  from the previous sampler state are used with exact importance weights (lag 1).
+- Evaluation: 1024 scrambled-Sobol xi x 4 seeds (2-D grids do not extend to 4-D); return
+  mean / CVaR10 / min and success rate (cube within 5 cm of the target at any step).
+- PPO: mjlab's Yam lift-cube settings (4096 envs, 24 steps, adaptive lr), 3000 iterations.
+Steps: asset + tasks + adapter tests -> NoDR pilot -> NoDR/UDR/RSDR x 3 seeds
+(MPS, 2 concurrent) -> benchmark matrix A-E on a free GPU -> report.
+
+## Phase 3 (after Phase 2)
 - Safe: CostManager as an extra manager; CaT as an env-side termination term; PPO-Lagrangian
   as a PPO subclass selected through `class_name` (RSL-RL source untouched).
