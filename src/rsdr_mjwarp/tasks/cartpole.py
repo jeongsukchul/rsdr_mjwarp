@@ -87,6 +87,8 @@ POLICY_DISTRIBUTIONS = {
     "std_type": "scalar",
   },
   "beta": {"class_name": "BetaDistribution", "action_range": (-1.0, 1.0)},
+  # Brax NormalTanhDistribution (the JAX reference's policy), see rsdr_mjwarp.rl.distributions.
+  "tanh": {"class_name": "rsdr_mjwarp.rl.distributions:TanhGaussianDistribution"},
 }
 
 
