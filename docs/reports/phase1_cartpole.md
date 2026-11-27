@@ -1,6 +1,6 @@
 # Phase 1 보고 — Cartpole RSDR 검증 (jax_compat 3 seed, 2026-11-27)
 
-상태: JAX 원본과 mjlab 이식본 모두 NoDR / UDR / RSDR × seed 0–2 완료(407M step). set_const consistent 비교(UDR/RSDR × 3 seed)는 큐에서 실행 중이며 끝나면 §9에 추가한다.
+상태: JAX 원본과 mjlab 이식본 모두 NoDR / UDR / RSDR × seed 0–2 완료(407M step). mjlab set_const consistent 모드 UDR/RSDR × 3 seed도 완료(§9).
 수치 원본: `docs/reports/phase1_cartpole.json`, heatmap `phase1_cartpole.png`, 생성: `scripts/compare_cartpole.py`. 414 iteration 평가가 있는 실행만 집계한다.
 
 ## 1. 설정
@@ -147,6 +147,30 @@ mjlab 수집 1 step(1024 env) 분해(각 부분 뒤 동기화):
 - RSDR·평가 통계가 RSL-RL logger의 loss dict로 전달되어 tensorboard 태그가 `Loss/gmm/*`, `Loss/eval/*`, `Loss/rsdr/*`로 기록됨(콘솔에도 "Mean ... loss"). 값은 정확함. `perf` 브랜치에서 RSL-RL을 바꾸지 않고 `rsdr/*`, `gmm/*`, `eval/*` 태그로 기록하도록 고침(큐가 끝난 뒤 합칠 예정).
 
 ## 8. 남은 일
-- set_const consistent 비교(UDR/RSDR × 3 seed, `runs/mjlab_consistent`) → jax_compat 결과와 비교(§9).
+- (완료) set_const consistent 비교 → §9.
 - 속도 개선(`perf` 브랜치) 효과 측정 후 합치기.
 - 선택: UDR min 차이 확인용 분포 ablation(설정만 변경, 예: 상태 의존 std). RSDR 효과 재현에는 필요 없으므로 Phase 2와 병행 가능.
+
+## 9. set_const consistent vs jax_compat (mjlab, 3 seed)
+설정은 §1과 같고 `--agent.rsdr.set-const-mode consistent`만 다름: ξ를 쓸 때마다 `set_const`로 질량 의존 파생 상수(`body_invweight0`, `dof_invweight0` 등)를 다시 계산. 평가도 같은 모드로 함(평가 env가 학습 cfg의 set_const_mode를 씀). set_const 호출은 실행당 415회(초기 1 + iteration당 1). Cartpole은 contact가 없어 차이는 slider 관절 한계 제약의 연화에서만 생김(Phase 0 §5: 무거운 pole이 한계를 밀 때 300 step 뒤 cart 위치 최대 8.4e-2).
+수치 원본: `docs/reports/phase1_cartpole_consistent.json/.png`(`scripts/compare_cartpole.py --mjlab-root runs/mjlab_consistent --out docs/reports/phase1_cartpole_consistent`).
+
+| | seed 0 | seed 1 | seed 2 | 평균 ± 표준편차 (mean / CVaR10 / min) | 최악 영역 | sampler 질량 |
+|---|---|---|---|---|---:|---:|
+| compat UDR | 711 / 277 / 48 | 766 / 528 / 265 | 759 / 364 / 139 | 745 ± 30 / 390 ± 127 / 151 ± 109 | 422 | — |
+| consistent UDR | 769 / 540 / 241 | 733 / 462 / 194 | 743 / 188 / 123 | 748 ± 18 / 397 ± 185 / 186 ± 60 | 441 | — |
+| compat RSDR | 734 / 507 / 303 | 782 / 483 / 175 | 765 / 483 / 226 | 761 ± 24 / 491 ± 14 / 235 ± 65 | 524 | 0.38 |
+| consistent RSDR | 752 / 476 / 198 | 789 / 590 / 385 | 781 / 597 / 419 | 774 ± 20 / 554 ± 68 / 334 ± 119 | 576 | 0.31 |
+| (참고) JAX RSDR | 762 / 585 / 383 | 755 / 592 / 369 | 688 / 447 / 263 | 735 ± 41 / 541 ± 82 / 338 ± 66 | 569 | 0.25 |
+
+| | ΔCVaR10 (RSDR − UDR, 방법별 평균) | Δmin | 같은 seed 번호에서 CVaR10 개선 | JAX heatmap과 Pearson (UDR / RSDR) |
+|---|---:|---:|---|---|
+| JAX | +181 | +107 | 3/3 | — |
+| mjlab compat | +101 | +84 | 2/3 | 0.87 / 0.79 |
+| mjlab consistent | +158 | +148 | 2/3 (seed 0: 540 → 476) | 0.90 / 0.80 |
+
+- 두 모드의 결과는 학습 seed 편차 안에서 같은 그림: heatmap 상관(compat ↔ consistent) UDR 0.90, RSDR 0.89. RSDR > UDR(방법별 평균)도 두 모드에서 성립.
+- consistent RSDR이 수치상 가장 좋음(CVaR10 554, min 334, JAX RSDR과 거의 같음). 그러나 seed 3개의 표준편차(CVaR10 68, min 119)를 고려하면 모드 차이를 결론 내릴 수 없음.
+- 두 모드 모두 UDR은 seed마다 크게 다름(CVaR10 188–540). RSDR의 이득 크기가 seed 짝짓기에 민감한 것도 이 UDR 편차 때문.
+- 시간: 실행 1회 3,196–3,250 s(compat와 같음). set_const 4.2 ms × 415회 ≈ 2 s.
+- 결론: Cartpole에서는 set_const 여부가 학습 결과를 바꾸지 않음. FR3(contact 있음)에서는 파생 상수가 contact 응답에 직접 들어가므로 Phase 2는 consistent를 기본으로 하고, jax_compat는 비교용으로만 둠.
