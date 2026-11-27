@@ -89,10 +89,16 @@ class RsdrRunner(MjlabOnPolicyRunner):
     if self._evaluator is None:
       from rsdr_mjwarp.evaluation.evaluator import GridEvaluator
 
+      from rsdr_mjwarp.evaluation.metrics import evaluation_points
+
       c = self.rsdr_cfg
+      adapter = self._eval_adapter_cls()
+      points = evaluation_points(
+        c.eval_points, c.eval_grid_size, c.eval_num_points, adapter.domain.low, adapter.domain.high, c.eval_seed
+      )
       self._evaluator = GridEvaluator(
-        self.env.unwrapped.cfg, self._eval_adapter_cls(), c.set_const_mode, c.eval_grid_size,
-        c.eval_num_seeds, c.eval_seed, str(self.env.device), seed_batch=c.eval_seed_batch,
+        self.env.unwrapped.cfg, adapter, c.set_const_mode, c.eval_grid_size,
+        c.eval_num_seeds, c.eval_seed, str(self.env.device), seed_batch=c.eval_seed_batch, points=points,
       )
     policy = self.get_inference_policy(device=str(self.env.device))
     returns, stats = self._evaluator.evaluate(policy)

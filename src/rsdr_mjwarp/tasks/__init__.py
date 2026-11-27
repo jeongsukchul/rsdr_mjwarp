@@ -36,3 +36,20 @@ for _name, _dist in (("HetStd", "hetstd"), ("Beta", "beta")):
     rl_cfg=rsdr_cartpole_parity_runner_cfg(_dist),
     runner_cls=RsdrRunner,
   )
+
+from rsdr_mjwarp.tasks.fr3 import fr3_pick_cube_env_cfg, fr3_reach_env_cfg, fr3_runner_cfg  # noqa: E402
+
+register_mjlab_task(
+  task_id="Rsdr-FR3-PickCube",
+  env_cfg=fr3_pick_cube_env_cfg(),
+  play_env_cfg=fr3_pick_cube_env_cfg(play=True),
+  rl_cfg=fr3_runner_cfg("rsdr_fr3_pick_cube", "fr3_pick"),
+  runner_cls=RsdrRunner,
+)
+register_mjlab_task(
+  task_id="Rsdr-FR3-Reach",
+  env_cfg=fr3_reach_env_cfg(),
+  play_env_cfg=fr3_reach_env_cfg(play=True),
+  rl_cfg=fr3_runner_cfg("rsdr_fr3_reach", "fr3_reach"),
+  runner_cls=RsdrRunner,
+)

@@ -29,6 +29,26 @@ def reference_grid(num_points: int, low, high) -> np.ndarray:
   return np.c_[x.ravel(), y.ravel()].astype(np.float32)
 
 
+def sobol_points(num_points: int, low, high, seed: int = 0) -> np.ndarray:
+  """Scrambled Sobol points in the box (deterministic for a seed)."""
+  import torch
+
+  low = np.asarray(low, dtype=np.float64)
+  high = np.asarray(high, dtype=np.float64)
+  u = torch.quasirandom.SobolEngine(len(low), scramble=True, seed=seed).draw(num_points, dtype=torch.float64).numpy()
+  return (low + u * (high - low)).astype(np.float32)
+
+
+def evaluation_points(kind: str, grid_size: int, num_points: int, low, high, seed: int = 0) -> np.ndarray:
+  if kind == "grid":
+    if len(low) != 2:
+      raise ValueError(f"grid evaluation needs a 2-D domain, got {len(low)}-D; use sobol")
+    return reference_grid(grid_size * grid_size, low, high)
+  if kind == "sobol":
+    return sobol_points(num_points, low, high, seed)
+  raise ValueError(f"unknown evaluation point set {kind!r}")
+
+
 def summarize(per_xi: np.ndarray) -> dict[str, float]:
   """Statistics over xi of the seed-averaged returns."""
   r = np.asarray(per_xi, dtype=np.float64)

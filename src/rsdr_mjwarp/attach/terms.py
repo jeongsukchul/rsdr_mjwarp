@@ -55,9 +55,14 @@ class RsdrEnvState:
           values[:] = env.sim.get_default_field(field).reshape(values.shape[1:])
 
   def apply_now(self, env, xi: torch.Tensor, env_ids: torch.Tensor) -> None:
+    slow = getattr(self.adapter, "slow_dims", None)
+    if slow is None:
+      slow = tuple(range(xi.shape[1]))
+    # set_const (all worlds) only if a parameter that derived constants depend on changes.
+    changed = len(slow) > 0 and bool((xi[:, slow] != self.active_xi[env_ids][:, slow]).any())
     self.adapter.apply(env, xi, env_ids)
     self.active_xi[env_ids] = xi
-    if self.set_const_mode == "consistent":
+    if self.set_const_mode == "consistent" and changed:
       env.sim.recompute_constants(self.adapter.set_const_groups)
       self.num_set_const += 1
 

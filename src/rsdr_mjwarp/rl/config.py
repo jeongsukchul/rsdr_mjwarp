@@ -31,6 +31,10 @@ class RsdrCfg:
   gmmvi_dtype: str = "float32"
   eval_interval: int = 46  # iterations between grid evaluations (0 disables)
   eval_grid_size: int = 64
+  # Evaluation xi set: "grid" = cell-centred eval_grid_size^2 grid (2-D domains, the
+  # reference); "sobol" = eval_num_points scrambled Sobol points (any dimension, fixed seed).
+  eval_points: Literal["grid", "sobol"] = "grid"
+  eval_num_points: int = 1024
   eval_num_seeds: int = 10
   # Evaluation seeds run side by side (grid * eval_seed_batch worlds); 1 = one at a time.
   eval_seed_batch: int = 1

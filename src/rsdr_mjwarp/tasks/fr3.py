@@ -1,0 +1,206 @@
+"""FR3 + Franka Hand tasks built from mjlab's lift-cube cfg (mjlab is not modified).
+
+Rsdr-FR3-PickCube   mjlab ``make_lift_cube_env_cfg`` (staged reach/lift reward, lifting
+                    command, joint-position action) with the FR3 entity, an FR3 workspace
+                    and RSDR terms. Every change from the Yam lift-cube cfg is listed below.
+Rsdr-FR3-Reach      same scene without the cube; the grasp site tracks a target position.
+
+xi is drawn per episode (pending xi applied by the reset term). Episodes end on time-out
+only, so all envs reset together and the cube-mass write (set_const ALL) runs once per
+episode boundary instead of on almost every step (work order 6.3); see
+``docs/reports/phase2_fr3.md``. ``terminate_on_ground_contact=True`` restores mjlab's
+ee-ground termination for the reset-frequency benchmark.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, fields
+
+import torch
+from mjlab.entity import EntityCfg
+from mjlab.envs.mdp.actions import JointPositionActionCfg
+from mjlab.managers.command_manager import CommandTerm, CommandTermCfg
+from mjlab.managers.observation_manager import ObservationTermCfg
+from mjlab.managers.reward_manager import RewardTermCfg
+from mjlab.managers.scene_entity_config import SceneEntityCfg
+from mjlab.sensor import ContactSensorCfg
+from mjlab.tasks.manipulation.config.yam.env_cfgs import get_cube_spec
+from mjlab.tasks.manipulation.config.yam.rl_cfg import yam_lift_cube_ppo_runner_cfg
+from mjlab.tasks.manipulation.lift_cube_env_cfg import make_lift_cube_env_cfg
+from mjlab.utils.lab_api.math import quat_apply, quat_inv, sample_uniform
+
+from rsdr_mjwarp.assets.fr3_hand import ACTION_SCALE, ARM_JOINTS, GRASP_SITE, get_fr3_hand_cfg
+from rsdr_mjwarp.attach.adapters.fr3 import Fr3DynamicsAdapter
+from rsdr_mjwarp.attach.terms import attach_rsdr
+from rsdr_mjwarp.rl.config import RsdrCfg, RsdrRunnerCfg
+
+# Cube: 4 cm, 0.1 kg (the reference box is 4 x 4 x 6 cm at density 1000 = 0.096 kg).
+CUBE_SIZE = 0.02
+CUBE_MASS = 0.1
+EPISODE_S = 10.0  # 500 policy steps at 50 Hz
+
+
+def _workspace(cfg) -> None:
+  cmd = cfg.commands["lift_height"]
+  cmd.object_pose_range.x = (0.45, 0.65)
+  cmd.object_pose_range.y = (-0.15, 0.15)
+  cmd.object_pose_range.z = (CUBE_SIZE, CUBE_SIZE + 0.01)
+  cmd.target_position_range.x = (0.45, 0.65)
+  cmd.target_position_range.y = (-0.15, 0.15)
+  cmd.target_position_range.z = (0.2, 0.4)
+  # One cube pose and one target per episode (resampled only at reset), so the episode
+  # return is the score of a single (xi, task instance) pair.
+  cmd.resampling_time_range = (1e6, 1e6)
+
+
+def fr3_pick_cube_env_cfg(play: bool = False, terminate_on_ground_contact: bool = False, adapter=None):
+  cfg = make_lift_cube_env_cfg()
+  cfg.scene.entities = {
+    "robot": get_fr3_hand_cfg(),
+    "cube": EntityCfg(spec_fn=lambda: get_cube_spec(cube_size=CUBE_SIZE, mass=CUBE_MASS)),
+  }
+  action = cfg.actions["joint_pos"]
+  assert isinstance(action, JointPositionActionCfg)
+  action.scale = dict(ACTION_SCALE)
+  cfg.observations["actor"].terms["ee_to_cube"].params["asset_cfg"].site_names = (GRASP_SITE,)
+  cfg.observations["critic"].terms["ee_to_cube"].params["asset_cfg"].site_names = (GRASP_SITE,)
+  cfg.rewards["lift"].params["asset_cfg"].site_names = (GRASP_SITE,)
+  # Fingertip friction is an RSDR parameter here, not an mjlab startup randomization.
+  for name in ("fingertip_friction_slide", "fingertip_friction_spin", "fingertip_friction_roll"):
+    cfg.events.pop(name)
+  for sensor in cfg.scene.sensors:
+    if sensor.name == "ee_ground_collision":
+      assert isinstance(sensor, ContactSensorCfg)
+      sensor.primary.pattern = "hand"
+  if not terminate_on_ground_contact:
+    cfg.terminations.pop("ee_ground_collision")
+  _workspace(cfg)
+  cfg.viewer.body_name = "hand"
+  cfg.sim.nconmax = 96
+  cfg.episode_length_s = EPISODE_S
+  cfg.scene.num_envs = 1 if play else 4096
+  if play:
+    cfg.observations["actor"].enable_corruption = False
+    cfg.curriculum = {}
+  return attach_rsdr(cfg, adapter or Fr3DynamicsAdapter())
+
+
+# Reach: target position for the grasp site, no cube.
+
+
+class ReachCommand(CommandTerm):
+  cfg: "ReachCommandCfg"
+
+  def __init__(self, cfg: "ReachCommandCfg", env):
+    super().__init__(cfg, env)
+    self.target_pos = torch.zeros(self.num_envs, 3, device=self.device)
+    robot = env.scene[cfg.entity_name]
+    self._site = robot.find_sites(cfg.site_name)[0]
+    self._robot = robot
+    self.metrics["position_error"] = torch.zeros(self.num_envs, device=self.device)
+
+  @property
+  def command(self) -> torch.Tensor:
+    return self.target_pos
+
+  def site_pos_w(self) -> torch.Tensor:
+    return self._robot.data.site_pos_w[:, self._site].squeeze(1)
+
+  def _update_metrics(self) -> None:
+    self.metrics["position_error"] = torch.norm(self.target_pos - self.site_pos_w(), dim=-1)
+
+  def _resample_command(self, env_ids: torch.Tensor) -> None:
+    lo = torch.tensor([r[0] for r in self.cfg.ranges], device=self.device)
+    hi = torch.tensor([r[1] for r in self.cfg.ranges], device=self.device)
+    pos = sample_uniform(lo, hi, (len(env_ids), 3), device=self.device)
+    self.target_pos[env_ids] = pos + self._env.scene.env_origins[env_ids]
+
+  def _update_command(self, env_ids=None) -> None:
+    pass
+
+
+
+@dataclass(kw_only=True)
+class ReachCommandCfg(CommandTermCfg):
+  entity_name: str = "robot"
+  site_name: str = GRASP_SITE
+  ranges: tuple[tuple[float, float], ...] = ((0.35, 0.65), (-0.25, 0.25), (0.15, 0.5))
+
+  def build(self, env) -> ReachCommand:
+    return ReachCommand(self, env)
+
+
+def _target_in_base(env, command_name: str) -> torch.Tensor:
+  cmd = env.command_manager.get_term(command_name)
+  robot = env.scene["robot"]
+  delta = cmd.target_pos - cmd.site_pos_w()
+  return quat_apply(quat_inv(robot.data.root_link_quat_w), delta)
+
+
+def _reach_tracking(env, command_name: str, std: float) -> torch.Tensor:
+  cmd = env.command_manager.get_term(command_name)
+  err = torch.sum(torch.square(cmd.target_pos - cmd.site_pos_w()), dim=-1)
+  return torch.exp(-err / std**2)
+
+
+def fr3_reach_env_cfg(play: bool = False, adapter=None):
+  cfg = make_lift_cube_env_cfg()
+  cfg.scene.entities = {"robot": get_fr3_hand_cfg()}
+  action = cfg.actions["joint_pos"]
+  action.actuator_names = ARM_JOINTS
+  action.scale = {j: ACTION_SCALE[j] for j in ARM_JOINTS}
+  cfg.commands = {"ee_target": ReachCommandCfg(resampling_time_range=(4.0, 6.0))}
+  for group in ("actor", "critic"):
+    terms = cfg.observations[group].terms
+    terms.pop("ee_to_cube")
+    terms.pop("cube_to_goal")
+    terms["ee_to_target"] = ObservationTermCfg(func=_target_in_base, params={"command_name": "ee_target"})
+  cfg.rewards = {
+    "track": RewardTermCfg(func=_reach_tracking, weight=1.0, params={"command_name": "ee_target", "std": 0.2}),
+    "track_precise": RewardTermCfg(func=_reach_tracking, weight=1.0, params={"command_name": "ee_target", "std": 0.05}),
+    **{k: cfg.rewards[k] for k in ("action_rate_l2", "joint_pos_limits", "joint_vel_hinge")},
+  }
+  for k in ("joint_pos_limits", "joint_vel_hinge"):
+    cfg.rewards[k].params["asset_cfg"] = SceneEntityCfg("robot", joint_names=ARM_JOINTS)
+  for name in ("fingertip_friction_slide", "fingertip_friction_spin", "fingertip_friction_roll"):
+    cfg.events.pop(name)
+  cfg.events["reset_robot_joints"].params["asset_cfg"] = SceneEntityCfg("robot", joint_names=(".*",))
+  cfg.scene.sensors = ()
+  cfg.terminations.pop("ee_ground_collision")
+  cfg.viewer.body_name = "hand"
+  cfg.episode_length_s = EPISODE_S
+  cfg.scene.num_envs = 1 if play else 4096
+  if play:
+    cfg.observations["actor"].enable_corruption = False
+    cfg.curriculum = {}
+  return attach_rsdr(cfg, adapter or Fr3DynamicsAdapter(groups=("joint_damping_scale", "actuator_kp_scale")))
+
+
+def _with_rsdr(base, rsdr: RsdrCfg) -> RsdrRunnerCfg:
+  return RsdrRunnerCfg(**{f.name: getattr(base, f.name) for f in fields(base)}, rsdr=rsdr, check_for_nan=False)
+
+
+def fr3_runner_cfg(experiment: str, adapter: str) -> RsdrRunnerCfg:
+  """mjlab's Yam lift-cube PPO settings; xi per episode, physically consistent set_const."""
+  cfg = yam_lift_cube_ppo_runner_cfg()
+  cfg.experiment_name = experiment
+  cfg.logger = "tensorboard"
+  cfg.max_iterations = 3000
+  cfg.save_interval = 250
+  rsdr = RsdrCfg(
+    adapter=adapter,
+    schedule="per_episode",
+    set_const_mode="consistent",
+    init_at_random_ep_len=False,  # synchronized resets (see module docstring)
+    per_episode_batch=4096,
+    # Pick reward per step is in [-, 3] (lift <= 2, lift_precise <= 1): J = mean max(r, 0)/3
+    # keeps the reference's [0, 1] score scale, so beta = -10 means the same.
+    sampler_reward_scale=1.0 / 3.0,
+    eval_interval=250,
+    eval_num_seeds=4,
+    eval_seed_batch=4,
+    eval_points="sobol",
+    eval_num_points=1024,
+  )
+  return _with_rsdr(cfg, rsdr)
+

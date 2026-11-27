@@ -25,13 +25,14 @@ from rsdr_mjwarp.rl.reward import raw_reward_factor
 class GridEvaluator:
   def __init__(
     self, env_cfg, adapter, set_const_mode: str, grid_size: int, num_seeds: int, seed: int, device: str,
-    seed_batch: int = 1,
+    seed_batch: int = 1, points: np.ndarray | None = None,
   ):
     from mjlab.envs import ManagerBasedRlEnv
     from mjlab.rl import RslRlVecEnvWrapper
 
     domain = adapter.domain
-    self.grid = reference_grid(grid_size * grid_size, domain.low, domain.high)
+    # The evaluation xi set: the reference grid by default, or given points (e.g. Sobol).
+    self.grid = reference_grid(grid_size * grid_size, domain.low, domain.high) if points is None else np.asarray(points, np.float32)
     if seed_batch < 1:
       raise ValueError(f"seed_batch must be >= 1, got {seed_batch}")
     seed_batch = min(seed_batch, num_seeds)  # a last, partial batch discards its spare worlds

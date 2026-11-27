@@ -25,6 +25,7 @@ class CartpoleDynamicsAdapter:
   model_fields = ("body_mass", "body_inertia")
   uses_gravity = True
   set_const_groups = SetConstGroup.ALL  # mjlab maps body_mass -> ALL
+  slow_dims = (0,)  # pole mass needs set_const; gravity needs none
   privileged_dim = 5
 
   def __init__(self, entity: str = "cartpole", pole_body: str = "pole_1"):
