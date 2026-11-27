@@ -46,14 +46,17 @@ from rsdr_mjwarp.tasks.fr3 import (  # noqa: E402
 
 # Reference task definition (playground PandaPickCube): gamma 0.97 as the reference PPO,
 # score scale 1 (reference reward_scale_for_sampler), 2000 iterations x 4096 envs x 24
-# steps = 197M steps (reference: 200M).
+# steps = 197M steps (reference: 200M). PPO 8 epochs x 32 minibatches (256 gradient
+# steps per iteration, closer to the reference's Brax update intensity): with mjlab's
+# 5 x 4 the policy only reached the cube (NoDR pilot, 1000 iterations, success 0); with
+# 8 x 32 it lifted it by iteration 250 (docs/reports/phase2_fr3.md).
 register_mjlab_task(
   task_id="Rsdr-FR3-PickCube",
   env_cfg=fr3_pick_cube_ref_env_cfg(),
   play_env_cfg=fr3_pick_cube_ref_env_cfg(play=True),
   rl_cfg=fr3_runner_cfg(
     "rsdr_fr3_pick_cube_ref", "fr3_pick", success_command="lift_height", sampler_reward_scale=1.0, gamma=0.97,
-    max_iterations=2000,
+    max_iterations=2000, ppo_epochs=8, ppo_minibatches=32,
   ),
   runner_cls=RsdrRunner,
 )

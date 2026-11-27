@@ -332,7 +332,7 @@ def _with_rsdr(base, rsdr: RsdrCfg) -> RsdrRunnerCfg:
 
 def fr3_runner_cfg(
   experiment: str, adapter: str, success_command: str = "", sampler_reward_scale: float = 1.0 / 3.0, gamma: float | None = None,
-  max_iterations: int = 3000,
+  max_iterations: int = 3000, ppo_epochs: int | None = None, ppo_minibatches: int | None = None,
 ) -> RsdrRunnerCfg:
   """mjlab's Yam lift-cube PPO settings; xi per episode, physically consistent set_const."""
   cfg = yam_lift_cube_ppo_runner_cfg()
@@ -360,5 +360,9 @@ def fr3_runner_cfg(
   )
   if gamma is not None:
     cfg.algorithm.gamma = gamma
+  if ppo_epochs is not None:
+    cfg.algorithm.num_learning_epochs = ppo_epochs
+  if ppo_minibatches is not None:
+    cfg.algorithm.num_mini_batches = ppo_minibatches
   return _with_rsdr(cfg, rsdr)
 
