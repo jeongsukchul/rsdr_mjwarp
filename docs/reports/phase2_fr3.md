@@ -62,7 +62,7 @@
 | set_const 정확성 | 마찰·damping·kp만 바꾸면 set_const 0회, 큐브 질량을 바꾸면 1회. 결과 `body_subtreemass`, `dof_invweight0`가 MuJoCo C `mj_setConst`와 일치. jax_compat는 0회 |
 | 평가 성공률 | 목표를 큐브 위치에 두면 1, 멀리 두면 0 |
 | mjlab CLI | `train`의 tyro가 cfg 안 객체를 생성자 기본값으로 다시 만듦 → Reach adapter를 하위 클래스로 둠. 세 태스크 모두 CLI를 거친 뒤 adapter가 맞는지 확인 |
-- 단위·GPU 테스트 전체: 67개 통과(slow 제외, 9개). lag 수렴 테스트(slow) 4개 통과.
+- 단위·GPU 테스트 전체: 67개 통과(slow 제외, 9개). lag 수렴 테스트(slow 2개)도 통과.
 
 ## 6. 결과 (학습 끝난 뒤 작성)
 
