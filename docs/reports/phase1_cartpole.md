@@ -163,14 +163,34 @@ mjlab과 RSL-RL 코드는 바꾸지 않고 설정과 RSDR 쪽 코드만 바꿈. 
   | 4 | 26.1 s | 1.06× | 20.4 s | 1.35× |
   - MPS 없이는 CUDA context끼리 시간을 나눠 써서 동시 실행 이득이 없음. MPS로는 2개일 때 가장 좋음. 3개 이상에서 나빠지는 이유는 재지 않았음(추정: 수집은 launch 대기라 겹치기 좋지만, 계산이 많은 PPO update끼리는 서로 겹치지 않음).
   - 권장: `scripts/mps.sh start; MPS=1 PARALLEL=2 scripts/run_mjlab_cartpole.sh`.
-- 전체 효과 실측(UDR·RSDR seed 0을 MPS로 2개 동시, 모든 옵션 켬): §6.2에 기록.
+- 전체 효과 실측: §6.2.
+
+### 6.2 전체 효과 실측 (모든 옵션 켬, UDR·RSDR seed 0을 MPS로 2개 동시)
+`scripts/mps.sh start; SEEDS=0 METHODS="udr rsdr" LOG_ROOT=runs/mjlab_fast MPS=1 PARALLEL=2 scripts/run_mjlab_cartpole.sh` (로그 `runs/mjlab_fast.log`).
+
+| | 이전 (1개씩 차례로) | 이후 (2개 동시, MPS) |
+|---|---:|---:|
+| 실행 2개 전체 wall-clock | 6,439 s (3,220 + 3,219) | 3,750 s (1.72×) |
+| 실행 1개 wall-clock | 3,219–3,220 s | 3,714–3,730 s |
+| iteration 시간 중앙값 | 7.05 s | 8.78–8.83 s |
+| 평가 1회 | 30.6 s | 4.9–6.9 s (다른 실행과 GPU 공유) |
+| 학습 sps (실행 2개 합) | 140k | 약 222k (JAX 391k) |
+
+결과 (mean / CVaR10 / min, 414 iteration):
+| | 이전 seed 0 | 이번 seed 0 | 이전 3 seed 범위 |
+|---|---|---|---|
+| UDR | 711 / 277 / 48 | 709 / 274 / 136 | 711–766 / 277–528 / 48–265 |
+| RSDR | 734 / 507 / 303 | 767 / 547 / 213 | 734–782 / 483–507 / 175–303 |
+- 같은 seed라도 GPU 비결정성과 평가 reset noise 난수(일괄 실행)가 달라 수치가 똑같지는 않음. 모두 기존 seed 편차 안이거나 그 근처(RSDR CVaR10 547은 compat 범위보다 조금 높고, JAX 범위 447–592 안).
+- tensorboard 태그: `rsdr/*`, `gmm/*`, `eval/*`로 기록되고 `Loss/*`에는 PPO 손실만 남음(확인).
+- 3 seed × 3 방법(9개) 실행 시간 추정: 2개씩 동시 실행하면 약 3,750 s × 4.5 ≈ 4.7시간(이전 9 × 3,230 s ≈ 8.1시간). 실행 2개 묶음의 실측값으로 계산한 것이며 9개 전체는 재지 않았음.
 
 ## 7. 알려진 사소한 문제
 - RSDR·평가 통계가 RSL-RL logger의 loss dict로 전달되어 tensorboard 태그가 `Loss/gmm/*`, `Loss/eval/*`, `Loss/rsdr/*`로 기록됨(콘솔에도 "Mean ... loss"). 값은 정확함. RSL-RL을 바꾸지 않고 `rsdr/*`, `gmm/*`, `eval/*` 태그로 기록하도록 고침(`perf` 합침, eb07653). 이후 실행부터 적용.
 
 ## 8. 남은 일
 - (완료) set_const consistent 비교 → §9.
-- (완료) 속도 개선 측정·합치기 → §6.1. 전체 효과 실측 → §6.2(진행 중).
+- (완료) 속도 개선 측정·합치기 → §6.1. 전체 효과 실측(2개 동시 + MPS, 처리량 1.72×) → §6.2.
 - 선택: UDR min 차이 확인용 분포 ablation(설정만 변경, 예: 상태 의존 std). RSDR 효과 재현에는 필요 없으므로 Phase 2와 병행 가능.
 
 ## 9. set_const consistent vs jax_compat (mjlab, 3 seed)
