@@ -94,6 +94,10 @@ class GMMVI:
     xi = xi.to(self.device, self.dtype)
     return core.log_density(self.state, xi, self.box)[0]
 
+  def snapshot(self) -> tuple[torch.Tensor, torch.Tensor]:
+    """(means, chols) of the current components, for importance weights of later updates."""
+    return self.state.means.clone(), self.state.chols.clone()
+
   def log_volume(self) -> float:
     return float(torch.log(self.box.high - self.box.low).sum())
 
@@ -101,18 +105,34 @@ class GMMVI:
 
   @torch.no_grad()
   def update(
-    self, xi: torch.Tensor, target_lnpdf: torch.Tensor, mapping: torch.Tensor
+    self,
+    xi: torch.Tensor,
+    target_lnpdf: torch.Tensor,
+    mapping: torch.Tensor,
+    gen_index: torch.Tensor | None = None,
+    snapshots: list[tuple[torch.Tensor, torch.Tensor]] | None = None,
   ) -> dict[str, float]:
-    """One GMMVI iteration on the batch (sampler_losses.py make_gmm_update)."""
+    """One GMMVI iteration on the batch (sampler_losses.py make_gmm_update).
+
+    By default the batch was drawn from the current GMM. With ``snapshots`` (the
+    (means, chols) of earlier GMM states, see ``snapshot``) sample i was drawn from
+    ``snapshots[gen_index[i]]`` and the background density is their mixture.
+    """
     xi = xi.to(self.device, self.dtype)
     target_lnpdf = target_lnpdf.to(self.device, self.dtype)
     mapping = mapping.to(self.device, torch.long)
+    if gen_index is not None:
+      gen_index = gen_index.to(self.device, torch.long)
     xi, target_lnpdf, mapping = self._replace_nonfinite_rows(xi, target_lnpdf, mapping)
     log_q_before = core.log_density(self.state, xi, self.box)[0]
 
     # Sample database: background = mixture of the components that produced the batch.
     y = self.box.inverse(xi)
-    background = core.background_log_density(y, mapping, self.state.means, self.state.chols)
+    if snapshots is None:
+      background = core.background_log_density(y, mapping, self.state.means, self.state.chols)
+    else:
+      snaps = [(m.to(self.device, self.dtype), c.to(self.device, self.dtype)) for m, c in snapshots]
+      background = core.multi_background_log_density(y, mapping, gen_index, snaps)
 
     cfg = self.cfg
     self.kl_bounds = core.adapt_kl_bounds(

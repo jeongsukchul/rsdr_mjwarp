@@ -8,7 +8,10 @@ RSL-RL sees the same interface as before. The wrapper
                      mid-episode (JAX reference); score = window mean over the rollout;
       per_episode    each env has a queued xi that the reset term applies at its next
                      reset; score = episode mean. The sampler is updated with episodes
-                     whose xi were drawn from its current state only.
+                     whose xi were drawn from its current state, or from up to
+                     ``per_episode_max_lag`` earlier states (their GMM state is kept for
+                     the importance weights). After each update the not yet applied
+                     queued xi are redrawn from the new state.
 ``end_iteration`` is called by RsdrRunner right after the PPO update.
 """
 
@@ -49,7 +52,9 @@ class RsdrVecEnv:
     self._gen = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
     self._pending_aux = self._aux.clone()
     self._pending_gen = self._gen.clone()
-    self._finished: list[tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = []
+    self._finished: list[tuple[torch.Tensor, ...]] = []
+    self._snapshots: dict[int, Any] = {}
+    self._snapshot()
     self._num_finished = 0
     # Non-finite rewards/observations seen since the last iteration, accumulated on the
     # device without a host sync (replaces RSL-RL's per-step check_nan when it is off).
@@ -121,10 +126,21 @@ class RsdrVecEnv:
     self._pending_aux[env_ids] = aux
     self._pending_gen[env_ids] = self.generation
 
+  def _snapshot(self) -> None:
+    """Keep the sampler state of each generation still usable for updates."""
+    if hasattr(self.sampler, "snapshot"):
+      self._snapshots[self.generation] = self.sampler.snapshot()
+    lag = self.rsdr_cfg.per_episode_max_lag
+    for g in [g for g in self._snapshots if g < self.generation - lag]:
+      del self._snapshots[g]
+
   def _finish(self, done_ids: torch.Tensor, xi_before: torch.Tensor) -> None:
-    current = done_ids[self._gen[done_ids] == self.generation]
+    usable = self._gen[done_ids] >= self.generation - self.rsdr_cfg.per_episode_max_lag
+    current = done_ids[usable]
     if len(current) > 0:
-      self._finished.append((xi_before[current], self.score.value()[current], self._aux[current]))
+      self._finished.append(
+        (xi_before[current], self.score.value()[current], self._aux[current], self._gen[current].clone())
+      )
       self._num_finished += len(current)
     self.score.reset(done_ids)
     # The reset term has applied the pending xi of these envs; queue the next one.
@@ -149,11 +165,21 @@ class RsdrVecEnv:
       info = {"rsdr/finished_current": float(self._num_finished)}
       if self._num_finished >= self.rsdr_cfg.per_episode_batch:
         k = self.rsdr_cfg.per_episode_batch
-        xi, scores, aux = (torch.cat(t)[:k] for t in zip(*self._finished))
-        info.update(self.sampler.update(xi, scores, aux))
+        xi, scores, aux, gen = (torch.cat(t)[:k] for t in zip(*self._finished))
+        kwargs = {}
+        if self.rsdr_cfg.per_episode_max_lag > 0 and self._snapshots:
+          gens = sorted(int(g) for g in gen.unique())
+          lookup = torch.full((max(gens) + 1,), -1, dtype=torch.long, device=gen.device)
+          lookup[gens] = torch.arange(len(gens), device=gen.device)
+          kwargs = {"gen_index": lookup[gen], "snapshots": [self._snapshots[g] for g in gens]}
+          info["rsdr/lagged_fraction"] = float((gen < self.generation).float().mean())
+        info.update(self.sampler.update(xi, scores, aux, **kwargs))
         info.update(_stats("rsdr/score", scores))
         self.generation += 1
+        self._snapshot()
         self._finished, self._num_finished = [], 0
+        # Queued xi are not applied yet: draw them from the updated sampler.
+        self._queue(self._all)
     xi_now = self.state.active_xi
     for d, name in enumerate(self.state.adapter.domain.names):
       info.update(_stats(f"rsdr/xi_{name}", xi_now[:, d]))
@@ -171,3 +197,5 @@ class RsdrVecEnv:
     self.sampler.load_state_dict(sd["sampler"])
     self.iteration = sd["iteration"]
     self.generation = sd["generation"]
+    self._snapshots = {}
+    self._snapshot()

@@ -149,8 +149,15 @@ def background_log_density(
   A mixture of the components the samples were drawn from, weighted by their
   empirical counts, using the means/chols stored when the batch was saved.
   """
+  counts = torch.bincount(mapping, minlength=means.shape[0]).to(means.dtype)
+  return mixture_log_density(y, counts, means, chols)
+
+
+def mixture_log_density(
+  y: torch.Tensor, counts: torch.Tensor, means: torch.Tensor, chols: torch.Tensor
+) -> torch.Tensor:
+  """log of sum_k counts_k / sum(counts) * N(y; means_k, chols_k chols_k^T)."""
   k, dim = means.shape
-  counts = torch.bincount(mapping, minlength=k).to(means.dtype)
   log_mix = torch.log(counts / counts.sum())  # -inf for components without samples
   inv_chols = torch.linalg.inv(chols)
   proj = torch.einsum("kij,knj->kni", inv_chols, means[:, None, :] - y[None, :, :])
@@ -404,3 +411,24 @@ def adapt_kl_bounds(
   return torch.where(
     decrease, torch.clamp(dec * kl_bounds, min=min_bound), torch.clamp(inc * kl_bounds, max=max_bound)
   )
+
+
+def multi_background_log_density(
+  y: torch.Tensor, mapping: torch.Tensor, gen_index: torch.Tensor, snapshots: list[tuple[torch.Tensor, torch.Tensor]]
+) -> torch.Tensor:
+  """Sampling density of a batch drawn from several GMM states (GMMVI sample reuse).
+
+  Sample i came from component mapping[i] of the GMM stored in snapshots[gen_index[i]].
+  The batch density is the count-weighted mixture over all (state, component) pairs:
+  sum_g n_g / N * background_g(y), each background_g as in background_log_density.
+  """
+  n = y.shape[0]
+  terms = []
+  for g, (means, chols) in enumerate(snapshots):
+    sel = gen_index == g
+    n_g = int(sel.sum())
+    if n_g == 0:
+      continue
+    counts = torch.bincount(mapping[sel], minlength=means.shape[0]).to(means.dtype)
+    terms.append(math.log(n_g / n) + mixture_log_density(y, counts, means, chols))
+  return torch.logsumexp(torch.stack(terms), 0)

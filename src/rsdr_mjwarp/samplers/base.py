@@ -24,7 +24,7 @@ class UniformSampler:
     u = torch.rand(n, self.low.shape[0], generator=self.generator, device=self.low.device)
     return self.low + (self.high - self.low) * u, None
 
-  def update(self, xi: torch.Tensor, scores: torch.Tensor, aux: Any) -> dict[str, float]:
+  def update(self, xi: torch.Tensor, scores: torch.Tensor, aux: Any, **_) -> dict[str, float]:
     return {}
 
   def state_dict(self) -> dict:
@@ -41,7 +41,7 @@ class NominalSampler:
   def sample(self, n: int) -> tuple[torch.Tensor, Any]:
     return self.nominal.expand(n, -1).clone(), None
 
-  def update(self, xi: torch.Tensor, scores: torch.Tensor, aux: Any) -> dict[str, float]:
+  def update(self, xi: torch.Tensor, scores: torch.Tensor, aux: Any, **_) -> dict[str, float]:
     return {}
 
   def state_dict(self) -> dict:
@@ -63,9 +63,12 @@ class RiskSensitiveGMMVI:
   def sample(self, n: int) -> tuple[torch.Tensor, Any]:
     return self.gmmvi.sample(n)
 
-  def update(self, xi: torch.Tensor, scores: torch.Tensor, aux: Any) -> dict[str, float]:
+  def update(self, xi: torch.Tensor, scores: torch.Tensor, aux: Any, gen_index=None, snapshots=None) -> dict[str, float]:
     scores = scores.to(self.gmmvi.device, self.gmmvi.dtype)
-    return self.gmmvi.update(xi, self.beta * scores, aux)
+    return self.gmmvi.update(xi, self.beta * scores, aux, gen_index=gen_index, snapshots=snapshots)
+
+  def snapshot(self):
+    return self.gmmvi.snapshot()
 
   def log_density(self, xi: torch.Tensor) -> torch.Tensor:
     return self.gmmvi.log_density(xi)

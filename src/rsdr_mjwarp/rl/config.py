@@ -23,6 +23,11 @@ class RsdrCfg:
   # per_episode: sampler update once this many episodes drawn from the current
   # sampler state have finished.
   per_episode_batch: int = 1024
+  # per_episode: also use episodes whose xi came from up to this many sampler states ago
+  # (importance-weighted with the GMM state they were drawn from). With synchronized
+  # resets every episode starts with xi queued before the last update, so 0 would waste
+  # every other batch of episodes.
+  per_episode_max_lag: int = 0
   init_at_random_ep_len: bool = False  # the reference keeps all envs in lockstep
   sampler_seed: int = 0
   gmmvi_prior_scale: float = 0.1

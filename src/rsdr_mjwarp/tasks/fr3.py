@@ -193,6 +193,7 @@ def fr3_runner_cfg(experiment: str, adapter: str) -> RsdrRunnerCfg:
     set_const_mode="consistent",
     init_at_random_ep_len=False,  # synchronized resets (see module docstring)
     per_episode_batch=4096,
+    per_episode_max_lag=1,  # synchronized resets: see RsdrCfg.per_episode_max_lag
     # Pick reward per step is in [-, 3] (lift <= 2, lift_precise <= 1): J = mean max(r, 0)/3
     # keeps the reference's [0, 1] score scale, so beta = -10 means the same.
     sampler_reward_scale=1.0 / 3.0,
