@@ -33,7 +33,7 @@ from mjlab.managers.command_manager import CommandTerm, CommandTermCfg
 from mjlab.managers.observation_manager import ObservationTermCfg
 from mjlab.managers.reward_manager import RewardTermCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
-from mjlab.sensor import ContactSensorCfg
+from mjlab.sensor import ContactMatch, ContactSensorCfg
 from mjlab.tasks.manipulation.config.yam.env_cfgs import get_cube_spec
 from mjlab.tasks.manipulation.config.yam.rl_cfg import yam_lift_cube_ppo_runner_cfg
 from mjlab.tasks.manipulation.lift_cube_env_cfg import make_lift_cube_env_cfg
@@ -237,12 +237,28 @@ def _robot_target_qpos(env) -> torch.Tensor:
   return 1.0 - torch.tanh(torch.norm(err, dim=-1))
 
 
+def _box_grasped(env) -> torch.Tensor:
+  """1 when pads of both fingers touch the box (ManiSkill-style is_grasped)."""
+  left = torch.any(env.scene["left_pads_box"].data.found > 0, dim=-1)
+  right = torch.any(env.scene["right_pads_box"].data.found > 0, dim=-1)
+  return (left & right).float()
+
+
+def _pad_box_sensor(side: str) -> ContactSensorCfg:
+  return ContactSensorCfg(
+    name=f"{side}_pads_box",
+    primary=ContactMatch(mode="geom", pattern=rf"{side}_pad\d", entity="robot"),
+    secondary=ContactMatch(mode="body", pattern="cube", entity="cube"),
+    fields=("found",),
+  )
+
+
 def _cube_out_of_bounds(env, object_name: str = "cube") -> torch.Tensor:
   pos = env.scene[object_name].data.root_link_pos_w - env.scene.env_origins
   return torch.any(pos.abs() > 1.0, dim=-1) | (pos[:, 2] < 0.0)
 
 
-def fr3_pick_cube_ref_env_cfg(play: bool = False, adapter=None, gripper: str = "absolute"):
+def fr3_pick_cube_ref_env_cfg(play: bool = False, adapter=None, gripper: str = "absolute", grasp_bonus: float = 0.0):
   """Reference PandaPickCube task definition on the FR3 scene (see module docstring).
 
   gripper="absolute" (default) commands the finger opening directly, 0.02 + 0.02 a
@@ -286,6 +302,10 @@ def fr3_pick_cube_ref_env_cfg(play: bool = False, adapter=None, gripper: str = "
     ),
     "robot_target_qpos": RewardTermCfg(func=_robot_target_qpos, weight=w["robot_target_qpos"]),
   }
+  if grasp_bonus > 0.0:
+    # Not in the reference: reward both fingers touching the box (exploration aid).
+    cfg.scene.sensors = (*cfg.scene.sensors, _pad_box_sensor("left"), _pad_box_sensor("right"))
+    cfg.rewards["box_grasped"] = RewardTermCfg(func=_box_grasped, weight=grasp_bonus)
   cfg.observations["actor"].enable_corruption = False  # the reference adds no observation noise
   cfg.curriculum = {}  # mjlab's curriculum ramps a reward term that is not used here
   cfg.terminations["cube_out_of_bounds"] = TerminationTermCfg(func=_cube_out_of_bounds)

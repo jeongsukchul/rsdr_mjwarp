@@ -46,6 +46,7 @@ def main():
   ap.add_argument("--xi", type=float, nargs=4, default=None, help="cube_mass, pad_friction, damping, kp")
   ap.add_argument("--align", action="store_true", help="vertical hand yawed to the cube")
   ap.add_argument("--task", choices=("ref", "mjlab"), default="ref", help="ref: integrated delta actions (Rsdr-FR3-PickCube)")
+  ap.add_argument("--grasp-bonus", type=float, default=0.0, help="ref task: weight of the box_grasped term")
   ap.add_argument("--grasp-dz", type=float, default=0.0, help="grasp site height above the cube center")
   args = ap.parse_args()
 
@@ -59,7 +60,10 @@ def main():
   from rsdr_mjwarp.tasks.fr3 import REF_ACTION_SCALE, fr3_pick_cube_env_cfg, fr3_pick_cube_ref_env_cfg
 
   adapter = Fr3DynamicsAdapter()
-  cfg = (fr3_pick_cube_ref_env_cfg if args.task == "ref" else fr3_pick_cube_env_cfg)(adapter=adapter)
+  if args.task == "ref":
+    cfg = fr3_pick_cube_ref_env_cfg(adapter=adapter, grasp_bonus=args.grasp_bonus)
+  else:
+    cfg = fr3_pick_cube_env_cfg(adapter=adapter)
   cfg.scene.num_envs = args.num_envs
   cfg.observations["actor"].enable_corruption = False
   env = RslRlVecEnvWrapper(ManagerBasedRlEnv(cfg=cfg, device=DEVICE))

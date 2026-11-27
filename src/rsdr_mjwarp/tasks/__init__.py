@@ -70,6 +70,18 @@ register_mjlab_task(
   ),
   runner_cls=RsdrRunner,
 )
+# Exploration variants (pilots): reference integrated gripper; grasp-contact bonus.
+for _suffix, _kw in (("IntGrip", {"gripper": "integrated"}), ("GraspBonus", {"grasp_bonus": 0.25})):
+  register_mjlab_task(
+    task_id=f"Rsdr-FR3-PickCube-{_suffix}",
+    env_cfg=fr3_pick_cube_ref_env_cfg(**_kw),
+    play_env_cfg=fr3_pick_cube_ref_env_cfg(play=True, **_kw),
+    rl_cfg=fr3_runner_cfg(
+      f"rsdr_fr3_pick_cube_ref_{_suffix.lower()}", "fr3_pick", success_command="lift_height", sampler_reward_scale=1.0,
+      gamma=0.97, max_iterations=2000, ppo_epochs=8, ppo_minibatches=32,
+    ),
+    runner_cls=RsdrRunner,
+  )
 register_mjlab_task(
   task_id="Rsdr-FR3-PickCube-MjlabReward",
   env_cfg=fr3_pick_cube_env_cfg(),
