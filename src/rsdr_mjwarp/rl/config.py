@@ -32,6 +32,8 @@ class RsdrCfg:
   eval_interval: int = 46  # iterations between grid evaluations (0 disables)
   eval_grid_size: int = 64
   eval_num_seeds: int = 10
+  # Evaluation seeds run side by side (grid * eval_seed_batch worlds); 1 = one at a time.
+  eval_seed_batch: int = 1
   eval_seed: int = 0
   eval_at_start: bool = True
 
@@ -39,3 +41,7 @@ class RsdrCfg:
 @dataclass
 class RsdrRunnerCfg(RslRlOnPolicyRunnerCfg):
   rsdr: RsdrCfg = field(default_factory=RsdrCfg)
+  # Read by RSL-RL's OnPolicyRunner (cfg.get("check_for_nan", True)); mjlab's cfg has no
+  # field for it. The per-step check costs ~6% of collection on the parity task;
+  # RsdrVecEnv checks rewards/observations once per iteration instead.
+  check_for_nan: bool = True

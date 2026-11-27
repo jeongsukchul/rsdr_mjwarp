@@ -59,7 +59,8 @@ def rollout(runner, steps: int, timed: bool) -> dict:
       obs, rewards, dones, extras = env.step(actions.to(env.device))
       if timed:
         sync(); parts["env_step"] += time.perf_counter() - t; t = time.perf_counter()
-      check_nan(obs, rewards, dones)
+      if runner.cfg.get("check_for_nan", True):
+        check_nan(obs, rewards, dones)
       if timed:
         sync(); parts["check_nan"] += time.perf_counter() - t; t = time.perf_counter()
       alg.process_env_step(obs, rewards, dones, extras)
@@ -153,11 +154,14 @@ def main():
   ap.add_argument("--steps", type=int, default=960)
   ap.add_argument("--iters", type=int, default=3)
   ap.add_argument("--sampler", default="gmmvi")
+  ap.add_argument("--check-for-nan", type=int, default=None, help="override the task's RSL-RL check_for_nan")
   ap.add_argument("--out", default=None)
   args = ap.parse_args()
 
   t0 = time.perf_counter()
   runner = build(args.num_envs, args.sampler, args.steps)
+  if args.check_for_nan is not None:
+    runner.cfg["check_for_nan"] = bool(args.check_for_nan)
   sync()
   build_s = time.perf_counter() - t0
   # The runner shadows alg.update with PPO + sampler update; time them separately.
@@ -188,7 +192,7 @@ def main():
   out = {
     "num_envs": args.num_envs, "steps_per_env": args.steps, "sampler": args.sampler,
     "build_s": build_s, "iterations": rows, "env_step_split": split, "kernels": kc,
-    "minibatch_steps_per_update": mb,
+    "minibatch_steps_per_update": mb, "check_for_nan": bool(runner.cfg.get("check_for_nan", True)),
   }
   if args.out:
     with open(args.out, "w") as f:

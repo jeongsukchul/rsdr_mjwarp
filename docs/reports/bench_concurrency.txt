@@ -1,0 +1,8 @@
+mode=plain n=1 wall_s=181 median_iter_s=[ 6.900 ]
+mode=plain n=2 wall_s=348 median_iter_s=[ 13.550 13.550 ]
+mode=plain n=3 wall_s=505 median_iter_s=[ 19.800 19.800 19.800 ]
+mode=plain n=4 wall_s=665 median_iter_s=[ 26.155 26.135 26.100 26.285 ]
+mode=mps n=1 wall_s=183 median_iter_s=[ 6.965 ]
+mode=mps n=2 wall_s=236 median_iter_s=[ 9.100 9.100 ]
+mode=mps n=3 wall_s=399 median_iter_s=[ 16.145 12.860 16.185 ]
+mode=mps n=4 wall_s=516 median_iter_s=[ 20.410 20.410 20.430 20.445 ]
