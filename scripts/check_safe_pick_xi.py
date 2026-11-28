@@ -7,6 +7,11 @@ differences are noise) and Spearman correlation with each xi dimension. A cost i
 for a Safe-RSDR comparison only if its per-xi values repeat (r well above 0).
 
   .venv/bin/python scripts/check_safe_pick_xi.py runs/fr3_tanh_long/*/*_udr_s0/model_1999.pt --sampler uniform
+
+--main --save-root DIR instead evaluates with the Rsdr-FR3-SafePickCube costs and the
+training runs' evaluation settings (same xi points, 8 seeds in batches of 4, same RNG
+seeds) and writes DIR/<run>/eval/eval_<tag>.npz like RsdrRunner, so the unconstrained
+Phase 2 policies serve as the PPO + UDR reference in scripts/compare_safe.py.
 """
 
 from __future__ import annotations
@@ -45,6 +50,9 @@ def main():
   ap.add_argument("--num-seeds", type=int, default=16)
   ap.add_argument("--seed-batch", type=int, default=8)
   ap.add_argument("--out", default="")
+  ap.add_argument("--main", action="store_true", help="SafePickCube costs and training eval settings")
+  ap.add_argument("--save-root", default="")
+  ap.add_argument("--tag", default="2000")
   args = ap.parse_args()
 
   import mjlab.tasks  # noqa: F401
@@ -55,7 +63,7 @@ def main():
   from rsdr_mjwarp.attach.adapters.fr3 import Fr3DynamicsAdapter
   from rsdr_mjwarp.evaluation.evaluator import GridEvaluator
   from rsdr_mjwarp.evaluation.metrics import evaluation_points
-  from rsdr_mjwarp.tasks.fr3_safe import fr3_safe_pick_env_cfg
+  from rsdr_mjwarp.tasks.fr3_safe import SAFE_PICK_COST_LIMITS, SAFE_PICK_MAIN_COSTS, fr3_safe_pick_env_cfg, fr3_safe_pick_runner_cfg
 
   env_cfg = load_env_cfg(TASK)
   env_cfg.scene.num_envs = 512
@@ -67,9 +75,15 @@ def main():
   adapter = Fr3DynamicsAdapter()
   c = agent_cfg.rsdr
   points = evaluation_points("sobol", c.eval_grid_size, c.eval_num_points, adapter.domain.low, adapter.domain.high, c.eval_seed)
+  if args.main:
+    sc = fr3_safe_pick_runner_cfg().rsdr
+    costs, num_seeds, seed_batch, limits = SAFE_PICK_MAIN_COSTS, sc.eval_num_seeds, sc.eval_seed_batch, SAFE_PICK_COST_LIMITS
+  else:
+    costs, num_seeds, seed_batch, limits = candidate_costs(), args.num_seeds, args.seed_batch, ()
   ev = GridEvaluator(
-    fr3_safe_pick_env_cfg(adapter=Fr3DynamicsAdapter(), costs=candidate_costs()), adapter, c.set_const_mode, 0,
-    args.num_seeds, c.eval_seed, DEVICE, seed_batch=args.seed_batch, points=points, success_command="lift_height",
+    fr3_safe_pick_env_cfg(adapter=Fr3DynamicsAdapter(), costs=costs), adapter, c.set_const_mode, 0,
+    num_seeds, c.eval_seed, DEVICE, seed_batch=seed_batch, points=points, success_command="lift_height",
+    cost_limits=limits,
   )
   names = adapter.domain.names
   report = {}
@@ -96,6 +110,15 @@ def main():
             + " ".join(f"rho({n[:8]})={v:+.2f}" for n, v in rho.items())
             + f"  top10%: mass x{g[top, 0].mean():.2f} mu {g[top, 1].mean():.2f}")
     report[ck] = rows
+    if args.save_root:
+      import os
+
+      out = os.path.join(args.save_root, os.path.basename(os.path.dirname(os.path.abspath(ck))), "eval")
+      os.makedirs(out, exist_ok=True)
+      np.savez_compressed(os.path.join(out, f"eval_{args.tag}.npz"), returns=returns, grid=g, success=S, costs=C,
+                          cost_names=np.array(ev.cost_names))
+      with open(os.path.join(out, "summary.jsonl"), "a") as f:
+        f.write(json.dumps({"tag": args.tag, "checkpoint": ck, **stats}) + "\n")
   if args.out:
     with open(args.out, "w") as f:
       json.dump(report, f, indent=1)

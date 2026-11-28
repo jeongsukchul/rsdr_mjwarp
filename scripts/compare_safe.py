@@ -16,6 +16,13 @@ Sampler mass there: self-normalized q over the (uniform, quasi-random) xi points
 costs by payload x kp bins.
 
   .venv/bin/python scripts/compare_safe.py --root runs/safe_main --final-iter 1000
+  .venv/bin/python scripts/compare_safe.py --task pick --root runs/safe_pick_main --final-iter 2000 \
+      --out docs/reports/phase3_safe_pick.json
+
+--task pick (SafePickCube, xi = cube mass x pad friction x damping x kp): corner = mass
+scale >= 4.17 and friction <= 0.75 (heaviest / most slippery thirds), bins over mass x
+friction thirds, plus success rates. ppo_udr / ppo_rsdr_rewardscore there are the
+unconstrained Phase 2 policies evaluated with scripts/check_safe_pick_xi.py --main.
 """
 
 from __future__ import annotations
@@ -27,7 +34,21 @@ from pathlib import Path
 
 import numpy as np
 
-CONFIGS = ("ppo_udr", "cat_udr", "lag_udr", "lag_rsdr_lagscore", "lag_rsdr_costscore")
+CONFIGS = ("ppo_udr", "ppo_rsdr_rewardscore", "cat_udr", "lag_udr", "lag_rsdr_lagscore", "lag_rsdr_costscore")
+# corner(g): a-priori hardest xi; bins: (dim, edges) for rows and columns of the cost table.
+TASKS = {
+  "reach": {
+    "limits": (1.0, 1.0),
+    "corner": lambda g: (g[:, 0] >= 2.0) & (g[:, 1] <= 0.5333),
+    "rows": (1, (0.3, 0.5333, 0.7667, 1.01)), "cols": (0, (0.0, 1.0, 2.0, 3.01)),
+  },
+  "pick": {
+    "limits": (5.0, 1.0),
+    "corner": lambda g: (g[:, 0] >= 4.1667) & (g[:, 1] <= 0.75),
+    "rows": (1, (0.5, 0.75, 1.0, 1.26)), "cols": (0, (0.5, 2.3333, 4.1667, 6.01)),
+  },
+}
+TASK = TASKS["reach"]
 
 
 def load(root: Path, config: str, final_iter: int) -> list[dict]:
@@ -62,7 +83,7 @@ def run_stats(run: dict, limits: tuple[float, ...], worst: np.ndarray) -> dict[s
   out["worst_region_cost_total"] = float(total.mean(0)[worst].mean())
   out["worst_region_violation_any"] = float((total > 0).mean(0)[worst].mean())
   g = run["grid"]
-  corner = (g[:, 0] >= 2.0) & (g[:, 1] <= 0.5333)
+  corner = TASK["corner"](g)
   out["corner_cost_total"] = float(total.mean(0)[corner].mean())
   out["corner_violation_any"] = float((total > 0).mean(0)[corner].mean())
   h = total.shape[0] // 2
@@ -76,6 +97,12 @@ def run_stats(run: dict, limits: tuple[float, ...], worst: np.ndarray) -> dict[s
     out[f"violation_{name}_cvar10"] = top((c > 0).mean(0))
     out[f"over_budget_{name}_mean"] = float((c > limits[k]).mean())
     out[f"over_budget_{name}_cvar10"] = top((c > limits[k]).mean(0))
+  if "success" in run:
+    succ = run["success"].mean(0)
+    out["success_mean"] = float(succ.mean())
+    out["success_cvar10"] = top(succ, high=False)
+    out["corner_success"] = float(succ[corner].mean())
+    out["worst_region_success"] = float(succ[worst].mean())
   if "sampler_log_density" in run:
     logq = run["sampler_log_density"].astype(np.float64)
     q = np.exp(logq - logq.max())
@@ -86,13 +113,15 @@ def run_stats(run: dict, limits: tuple[float, ...], worst: np.ndarray) -> dict[s
   return out
 
 
-def bins_table(runs: list[dict]) -> list[list[float]]:
+def bins_table(runs: list[dict], k: int | None = None) -> list[list[float]]:
+  """Seed-averaged per-xi cost (cost k, or the total) by row x column bins."""
   g = runs[0]["grid"]
-  total = np.mean([r["costs"].sum(-1).mean(0) for r in runs], axis=0)
-  rows = []
-  for lo, hi in ((0.3, 0.5333), (0.5333, 0.7667), (0.7667, 1.01)):
-    rows.append([round(float(total[(g[:, 1] >= lo) & (g[:, 1] < hi) & (g[:, 0] >= p) & (g[:, 0] < p + 1)].mean()), 2) for p in (0, 1, 2)])
-  return rows
+  total = np.mean([(r["costs"].sum(-1) if k is None else r["costs"][:, :, k]).mean(0) for r in runs], axis=0)
+  (rd, re), (cd, ce) = TASK["rows"], TASK["cols"]
+  return [
+    [round(float(total[(g[:, rd] >= re[i]) & (g[:, rd] < re[i + 1]) & (g[:, cd] >= ce[j]) & (g[:, cd] < ce[j + 1])].mean()), 2) for j in range(3)]
+    for i in range(3)
+  ]
 
 
 def main():
@@ -100,9 +129,13 @@ def main():
   ap.add_argument("--root", default="runs/safe_main")
   ap.add_argument("--final-iter", type=int, default=1000)
   ap.add_argument("--reference", default="lag_udr")
-  ap.add_argument("--limits", type=float, nargs="+", default=[1.0, 1.0])
+  ap.add_argument("--task", choices=tuple(TASKS), default="reach")
+  ap.add_argument("--limits", type=float, nargs="+", default=None)
   ap.add_argument("--out", default="docs/reports/phase3_safe.json")
   args = ap.parse_args()
+  global TASK
+  TASK = TASKS[args.task]
+  limits = tuple(args.limits) if args.limits else TASK["limits"]
   root = Path(args.root)
   data = {c: load(root, c, args.final_iter) for c in CONFIGS}
   ref = data[args.reference]
@@ -110,29 +143,36 @@ def main():
     raise SystemExit(f"no finished runs for the reference config {args.reference}")
   ref_total = np.mean([r["costs"].sum(-1).mean(0) for r in ref], axis=0)
   worst = np.argsort(ref_total)[-max(1, len(ref_total) // 10):]
-  report = {"final_iter": args.final_iter, "reference": args.reference, "worst_region_size": int(len(worst))}
+  report = {"task": args.task, "final_iter": args.final_iter, "reference": args.reference, "worst_region_size": int(len(worst)),
+            "corner_size": int(TASK["corner"](ref[0]["grid"]).sum()), "limits": list(limits)}
   for c, runs in data.items():
     if not runs:
       continue
-    per_seed = {r["seed"]: run_stats(r, tuple(args.limits), worst) for r in runs}
+    per_seed = {r["seed"]: run_stats(r, limits, worst) for r in runs}
     keys = per_seed[next(iter(per_seed))].keys()
     agg = {k: {"mean": float(np.mean([s[k] for s in per_seed.values()])), "std": float(np.std([s[k] for s in per_seed.values()])), "n": len(per_seed)} for k in keys}
-    report[c] = {"summary": agg, "per_seed": per_seed, "payload_kp_cost_table": bins_table(runs)}
+    names = [str(n) for n in runs[0]["cost_names"]]
+    report[c] = {"summary": agg, "per_seed": per_seed, "cost_table_total": bins_table(runs),
+                 **{f"cost_table_{n}": bins_table(runs, k) for k, n in enumerate(names)}}
   Path(args.out).parent.mkdir(parents=True, exist_ok=True)
   with open(args.out, "w") as f:
     json.dump(report, f, indent=1)
-  cols = ("return_mean", "return_cvar10", "cost_total_mean", "cost_total_cvar10", "violation_any_mean", "violation_any_cvar10",
-          "over_budget_keepout_mean", "worst_region_cost_total", "corner_cost_total", "corner_violation_any",
-          "split_half_r", "sampler_mass_in_corner", "sampler_ess_fraction")
+  first = next(c for c in CONFIGS if c in report)
+  names = [k[len("cost_"):-len("_mean")] for k in report[first]["summary"] if k.startswith("cost_") and k.endswith("_mean") and k != "cost_total_mean"]
+  cols = ("return_mean", "return_cvar10", "success_mean", "corner_success", "cost_total_mean", "cost_total_cvar10",
+          "violation_any_mean", *(f"cost_{n}_{s}" for n in names for s in ("mean", "cvar10")), *(f"over_budget_{n}_mean" for n in names),
+          "corner_cost_total", "split_half_r", "sampler_mass_in_corner", "sampler_ess_fraction")
   print("config".ljust(20) + " ".join(c[:14].rjust(15) for c in cols))
   for c in CONFIGS:
     if c not in report:
       continue
     s = report[c]["summary"]
     print(c.ljust(20) + " ".join((f"{s[k]['mean']:.3f}±{s[k]['std']:.3f}" if k in s else "-").rjust(15) for k in cols))
+  (rd, re), (cd, ce) = TASK["rows"], TASK["cols"]
+  print(f"cost tables: rows xi[{rd}] bins {re}, cols xi[{cd}] bins {ce}")
   for c in CONFIGS:
     if c in report:
-      print(c, "cost by kp rows (0.3-0.53, -0.77, -1.0) x payload cols (0-1, 1-2, 2-3 kg):", report[c]["payload_kp_cost_table"])
+      print(c, {k: v for k, v in report[c].items() if k.startswith("cost_table_")})
 
 
 if __name__ == "__main__":

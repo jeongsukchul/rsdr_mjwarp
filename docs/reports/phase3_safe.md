@@ -101,6 +101,30 @@ v1에서 예산 5가 묶이지 않았고(λ → 0) 토크 한계가 없어 ξ가
 - 결론: 이 SafeReach에서 RSDR (c)의 작은 비용 감소와 return 감소는 ξ를 골라서 생긴 효과가 아님(sampler가 결국 균일). RSDR의 이점(Phase 2: 최악 영역 성공률 UDR 0.25 → RSDR 0.75)은 ξ가 결과를 크게 좌우해야 나오므로, Safe-RSDR의 판정에는 ξ가 비용을 좌우하는 태스크가 필요함.
 - 실기 FR3와의 관계: 이 결과는 "목표가 정책에 보이고 ξ가 궤적을 cm 단위로만 바꾸면, 제약 학습기가 ξ의 영향을 거의 흡수한다"는 뜻.
 
+## 10. 태스크 2: `Rsdr-FR3-SafePickCube` (`tasks/fr3_safe.py`)
+### 10.1 설계
+- Phase 2 본 실험 태스크(`Rsdr-FR3-PickCube-IntGrip-Tanh`: 로봇, 보상, 관측, action, 300 step episode, entropy 0.02, 2000 iteration, ξ = 상자 질량 ×0.5–6 · 패드 마찰 0.5–1.25 · 감쇠 · kp ±10%) 그대로에 비용만 추가. 로봇은 Phase 2와 같음(토크 한계 없음; 상자 최대 0.58 kg이라 토크는 ξ에 거의 반응하지 않음).
+- 비용(step별 지시자, dt 안 곱함):
+  - **drop**: 두 손가락의 패드가 모두 닿아 있지 않은 상자가 테이블 위(정지 높이 + 1 cm 초과)에서 0.25 m/s보다 빨리 떨어지는 중. 놓친 상자 하나가 떨어지는 동안 ~10–20 step.
+  - **table_force**: 손·손가락과 테이블의 접촉력 > 10 N (mjlab ee-ground 종료와 같은 임계값; libfranka 기본 접촉 reflex 임계값보다 낮음).
+  - (후보였던 **grip_force**, 그립력 > 5 N: 아래 사전 점검에서 제외.)
+- 예산: drop 5(무제약 UDR 평균 ~10의 절반), table_force 1. λ lr 0.05(SafeReach와 같음), 평가 seed 8(4개씩 동시), cost sampler score scale 10(step의 10%가 위반이면 J = 0).
+
+### 10.2 사전 점검 (학습 전, `scripts/check_safe_pick_xi.py`, `phase3_safe_pick_precheck.json`)
+Phase 2 UDR 정책(무제약, seed 3개)을 비용 후보와 여러 임계값으로 같은 Sobol ξ 1024개 × 평가 seed 16개에서 평가.
+| 비용 | episode 평균 | 위반율 | split-half r | Spearman(질량) | Spearman(마찰) | 비용 상위 10% ξ |
+|---|---|---|---|---|---|---|
+| drop | 9.8–10.2 | 0.54–0.60 | **0.98** | **+0.78–0.82** | −0.24 – −0.32 | 질량 ×4.9–5.0, μ 0.72–0.74 |
+| table_force > 5/10/20 N | 2.6–3.5 | 0.64–0.69 | 0.22–0.61 | +0.14 – +0.32 | −0.15 – −0.36 | 질량 ×4.8–5.2 |
+| grip_force > 3/5/6 N | 250–265 | 1.00 | 0.94–0.96 | −0.4 – −0.84 | +0.3 – +0.5 | 가벼운 상자 |
+- drop은 ξ로 거의 다 설명되는 비용(SafeReach와 정반대). table_force는 약하게 ξ를 따르고, 임계값 5/10/20 N에 거의 무관(닿으면 단단한 접촉).
+- grip_force 제외 이유: 무제약 정책은 300 step 중 ~260 step을 완전히 닫은 채(~7 N = kp 350 × 2 cm) 유지. 가장 무겁고 미끄러운 상자를 정지 상태로 들기만 해도 m g / (2 μ) ≈ 5.7 N이 필요해, 7 N 미만의 한계는 도메인 일부를 정의상 불가능하게 만듦 → 강건성 비교가 아니라 불가능 영역의 비교가 됨.
+- 무제약 기준(평가 seed 8, 학습 평가와 같은 설정, `runs/safe_pick_main/ppo_*`): Phase 2 UDR 정책 drop 평균 9.7 ± 0.3, CVaR10 33.1, 고정 영역(질량 ≥ ×4.17, μ ≤ 0.75) 성공률 0.36; Phase 2 RSDR(J = 보상, (a)) 정책 drop 6.7 ± 0.4, CVaR10 24.2, 고정 영역 성공률 0.78, 단 table_force 6.0 ± 1.0(UDR 3.0). 즉 보상 기준 RSDR만으로 drop 꼬리가 이미 줄지만 테이블 접촉이 두 배.
+
+### 10.3 Gate pilot (seed 0, 1000 iteration; `runs/safe_pick_pilots.sh`)
+학습 안 된 정책은 테이블을 episode당 20–60 step 누름 → λ_table_force가 처음 두 번의 갱신에서 ~4로 뜀(lr 0.05). Phase 2에서 잡기는 iteration 750–1000 사이에 처음 나타났으므로, 큰 초기 λ가 잡기 학습을 막는지 먼저 확인: PPO-Lag + UDR(λ lr 0.05 / 0.01), CaT + UDR, PPO-Lag + RSDR(cost score).
+(결과 대기)
+
 ## 9. 남은 일
 - **ξ가 비용을 좌우하는 태스크**(Safe-RSDR 판정에 필요). 학습 전에 기존 정책으로 split-half 신뢰도와 ξ–비용 상관을 먼저 재서(수 분) 통과한 설계만 본 실험. 후보:
   1. **SafePickCube**(추천): Phase 2에서 이미 ξ(상자 질량 × 마찰)가 결과를 크게 좌우함이 확인됨(UDR 최악 영역 성공률 0.25). 비용 = 상자 낙하·미끄러짐, 테이블 접촉력·그립력 초과(libfranka reflex보다 낮은 임계값). 무거운·미끄러운 상자에서 같은 정책이 더 세게 쥐거나 떨어뜨리므로 비용이 ξ를 따라갈 가능성이 큼.
