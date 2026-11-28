@@ -1,0 +1,356 @@
+{
+ "gpu": "NVIDIA GeForce RTX 3090",
+ "A": [
+  {
+   "num_envs": 256,
+   "build_s": 5.975885661318898,
+   "physics_ms": 0.50304991658777,
+   "physics_steps_per_s": 508895.82039188,
+   "policy_ms": 7.730515506118536,
+   "policy_steps_per_s": 33115.514715335805,
+   "decimation": 4,
+   "torch_peak_mb": 0.5400390625,
+   "gpu_used_mb": 1102.75
+  },
+  {
+   "num_envs": 1024,
+   "build_s": 1.6660112598910928,
+   "physics_ms": 0.6228033779188991,
+   "physics_steps_per_s": 1644178.62250796,
+   "policy_ms": 8.332197819836438,
+   "policy_steps_per_s": 122896.74610967185,
+   "decimation": 4,
+   "torch_peak_mb": 2.44921875,
+   "gpu_used_mb": 1428.75
+  },
+  {
+   "num_envs": 4096,
+   "build_s": 1.6429234044626355,
+   "physics_ms": 1.1597449844703078,
+   "physics_steps_per_s": 3531810.9195106993,
+   "policy_ms": 11.14104900509119,
+   "policy_steps_per_s": 367649.40160735557,
+   "decimation": 4,
+   "torch_peak_mb": 10.0185546875,
+   "gpu_used_mb": 2748.75
+  }
+ ],
+ "B": [
+  {
+   "num_envs": 256,
+   "write_fast_all_ms": 0.6660835305228829,
+   "policy_ms": 7.7927211206406355,
+   "policy_ms_with_fast_write_every_step": 8.618310536257923,
+   "set_const_calls": 0
+  },
+  {
+   "num_envs": 1024,
+   "write_fast_all_ms": 0.6759843649342656,
+   "policy_ms": 8.33456470631063,
+   "policy_ms_with_fast_write_every_step": 9.253284288570285,
+   "set_const_calls": 0
+  },
+  {
+   "num_envs": 4096,
+   "write_fast_all_ms": 0.6791448965668678,
+   "policy_ms": 11.13716050516814,
+   "policy_ms_with_fast_write_every_step": 12.417844515293837,
+   "set_const_calls": 0
+  }
+ ],
+ "C": [
+  {
+   "num_envs": 256,
+   "set_const_all_ms": 13.948238901793957,
+   "write_slow_all_ms_incl_set_const": 14.94996141642332
+  },
+  {
+   "num_envs": 256,
+   "mode": "consistent",
+   "pattern": "sync",
+   "episode_steps": 50,
+   "policy_ms": 8.294135355390608,
+   "policy_steps_per_s": 30865.1823283325,
+   "steps": 200,
+   "set_const_per_step": 0.02
+  },
+  {
+   "num_envs": 256,
+   "mode": "consistent",
+   "pattern": "async",
+   "episode_steps": 50,
+   "policy_ms": 26.09434727113694,
+   "policy_steps_per_s": 9810.553885099958,
+   "steps": 200,
+   "set_const_per_step": 0.96
+  },
+  {
+   "num_envs": 256,
+   "mode": "consistent",
+   "pattern": "sync",
+   "episode_steps": 500,
+   "policy_ms": 7.9961804542690516,
+   "policy_steps_per_s": 32015.285480872946,
+   "steps": 1000,
+   "set_const_per_step": 0.002
+  },
+  {
+   "num_envs": 256,
+   "mode": "consistent",
+   "pattern": "async",
+   "episode_steps": 500,
+   "policy_ms": 15.667084038257599,
+   "policy_steps_per_s": 16339.990222486278,
+   "steps": 1000,
+   "set_const_per_step": 0.412
+  },
+  {
+   "num_envs": 256,
+   "mode": "jax_compat",
+   "pattern": "sync",
+   "episode_steps": 50,
+   "policy_ms": 8.48648349288851,
+   "policy_steps_per_s": 30165.615736426334,
+   "steps": 200,
+   "set_const_per_step": 0.0
+  },
+  {
+   "num_envs": 256,
+   "mode": "jax_compat",
+   "pattern": "async",
+   "episode_steps": 50,
+   "policy_ms": 12.467467137612402,
+   "policy_steps_per_s": 20533.440928646043,
+   "steps": 200,
+   "set_const_per_step": 0.0
+  },
+  {
+   "num_envs": 256,
+   "mode": "jax_compat",
+   "pattern": "sync",
+   "episode_steps": 500,
+   "policy_ms": 7.949090894311667,
+   "policy_steps_per_s": 32204.9405905262,
+   "steps": 1000,
+   "set_const_per_step": 0.0
+  },
+  {
+   "num_envs": 256,
+   "mode": "jax_compat",
+   "pattern": "async",
+   "episode_steps": 500,
+   "policy_ms": 9.699941776692867,
+   "policy_steps_per_s": 26391.910992199948,
+   "steps": 1000,
+   "set_const_per_step": 0.0
+  },
+  {
+   "num_envs": 1024,
+   "set_const_all_ms": 13.705332763493061,
+   "write_slow_all_ms_incl_set_const": 14.831595290452242
+  },
+  {
+   "num_envs": 1024,
+   "mode": "consistent",
+   "pattern": "sync",
+   "episode_steps": 50,
+   "policy_ms": 8.779677939601243,
+   "policy_steps_per_s": 116632.9798250559,
+   "steps": 200,
+   "set_const_per_step": 0.02
+  },
+  {
+   "num_envs": 1024,
+   "mode": "consistent",
+   "pattern": "async",
+   "episode_steps": 50,
+   "policy_ms": 27.173692099750042,
+   "policy_steps_per_s": 37683.506394385746,
+   "steps": 200,
+   "set_const_per_step": 1.0
+  },
+  {
+   "num_envs": 1024,
+   "mode": "consistent",
+   "pattern": "sync",
+   "episode_steps": 500,
+   "policy_ms": 8.374635470099747,
+   "policy_steps_per_s": 122273.97880851326,
+   "steps": 1000,
+   "set_const_per_step": 0.002
+  },
+  {
+   "num_envs": 1024,
+   "mode": "consistent",
+   "pattern": "async",
+   "episode_steps": 500,
+   "policy_ms": 24.740655028261244,
+   "policy_steps_per_s": 41389.36494730172,
+   "steps": 1000,
+   "set_const_per_step": 0.874
+  },
+  {
+   "num_envs": 1024,
+   "mode": "jax_compat",
+   "pattern": "sync",
+   "episode_steps": 50,
+   "policy_ms": 11.771591263823211,
+   "policy_steps_per_s": 86989.0889897771,
+   "steps": 200,
+   "set_const_per_step": 0.0
+  },
+  {
+   "num_envs": 1024,
+   "mode": "jax_compat",
+   "pattern": "async",
+   "episode_steps": 50,
+   "policy_ms": 13.578837206587195,
+   "policy_steps_per_s": 75411.4645032529,
+   "steps": 200,
+   "set_const_per_step": 0.0
+  },
+  {
+   "num_envs": 1024,
+   "mode": "jax_compat",
+   "pattern": "sync",
+   "episode_steps": 500,
+   "policy_ms": 8.577255045063794,
+   "policy_steps_per_s": 119385.5137360421,
+   "steps": 1000,
+   "set_const_per_step": 0.0
+  },
+  {
+   "num_envs": 1024,
+   "mode": "jax_compat",
+   "pattern": "async",
+   "episode_steps": 500,
+   "policy_ms": 12.602381399832666,
+   "policy_steps_per_s": 81254.48417341159,
+   "steps": 1000,
+   "set_const_per_step": 0.0
+  },
+  {
+   "num_envs": 4096,
+   "set_const_all_ms": 13.873601164668798,
+   "write_slow_all_ms_incl_set_const": 14.925111196935177
+  },
+  {
+   "num_envs": 4096,
+   "mode": "consistent",
+   "pattern": "sync",
+   "episode_steps": 50,
+   "policy_ms": 11.614113352261484,
+   "policy_steps_per_s": 352674.3605617068,
+   "steps": 200,
+   "set_const_per_step": 0.02
+  },
+  {
+   "num_envs": 4096,
+   "mode": "consistent",
+   "pattern": "async",
+   "episode_steps": 50,
+   "policy_ms": 30.11650281958282,
+   "policy_steps_per_s": 136005.1671516334,
+   "steps": 200,
+   "set_const_per_step": 1.0
+  },
+  {
+   "num_envs": 4096,
+   "mode": "consistent",
+   "pattern": "sync",
+   "episode_steps": 500,
+   "policy_ms": 11.281146252527833,
+   "policy_steps_per_s": 363083.6714914662,
+   "steps": 1000,
+   "set_const_per_step": 0.002
+  },
+  {
+   "num_envs": 4096,
+   "mode": "consistent",
+   "pattern": "async",
+   "episode_steps": 500,
+   "policy_ms": 30.13748123962432,
+   "policy_steps_per_s": 135910.49522130066,
+   "steps": 1000,
+   "set_const_per_step": 1.0
+  },
+  {
+   "num_envs": 4096,
+   "mode": "jax_compat",
+   "pattern": "sync",
+   "episode_steps": 50,
+   "policy_ms": 15.889596166089175,
+   "policy_steps_per_s": 257778.73504057262,
+   "steps": 200,
+   "set_const_per_step": 0.0
+  },
+  {
+   "num_envs": 4096,
+   "mode": "jax_compat",
+   "pattern": "async",
+   "episode_steps": 50,
+   "policy_ms": 17.641095835715532,
+   "policy_steps_per_s": 232185.1226332201,
+   "steps": 200,
+   "set_const_per_step": 0.0
+  },
+  {
+   "num_envs": 4096,
+   "mode": "jax_compat",
+   "pattern": "sync",
+   "episode_steps": 500,
+   "policy_ms": 11.493271010927856,
+   "policy_steps_per_s": 356382.4429186003,
+   "steps": 1000,
+   "set_const_per_step": 0.0
+  },
+  {
+   "num_envs": 4096,
+   "mode": "jax_compat",
+   "pattern": "async",
+   "episode_steps": 500,
+   "policy_ms": 16.623621956445277,
+   "policy_steps_per_s": 246396.363604257,
+   "steps": 1000,
+   "set_const_per_step": 0.0
+  }
+ ],
+ "D": [
+  {
+   "points": 1024,
+   "seeds": 4,
+   "seed_batch": 1,
+   "worlds": 1024,
+   "build_s": 0.41375352814793587,
+   "eval_s": 12.19961780961603,
+   "episodes_per_s": 335.74822292969174
+  },
+  {
+   "points": 1024,
+   "seeds": 4,
+   "seed_batch": 2,
+   "worlds": 2048,
+   "build_s": 0.6092517096549273,
+   "eval_s": 7.0896024806424975,
+   "episodes_per_s": 577.7474845992774
+  },
+  {
+   "points": 1024,
+   "seeds": 4,
+   "seed_batch": 4,
+   "worlds": 4096,
+   "build_s": 0.9694064753130078,
+   "eval_s": 4.523791387677193,
+   "episodes_per_s": 905.4352088731376
+  }
+ ],
+ "E": {
+  "num_envs": 4096,
+  "policy_ms": 11.102626230567694,
+  "policy_ms_with_drift": 11.970516620203853,
+  "overhead_pct": 7.816982861646604,
+  "max_readback_error": 5.960464477539063e-08,
+  "obs_finite": true,
+  "set_const_calls": 0
+ }
+}

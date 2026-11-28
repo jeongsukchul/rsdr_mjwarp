@@ -1,6 +1,6 @@
-# Phase 2 보고 — FR3 + Franka Hand (작성 중, 2026-11-27)
+# Phase 2 보고 — FR3 + Franka Hand (2026-11-28)
 
-상태: 모델·DR adapter·평가·테스트 완료. 첫 태스크 정의(mjlab lift-cube 보상)로는 큐브를 집지 못해(§6) 태스크를 JAX 원본 PandaPickCube 정의로 바꿈(§2). NoDR / UDR / RSDR × 3 seed 학습 진행 중(`runs/fr3_box`, 2026-11-27 22:21 시작). 벤치마크 매트릭스 A–E는 학습이 끝나 GPU가 비면 측정.
+상태: 본 실험 완료. JAX 원본 PandaPickCube 정의(§2.0) + Brax식 tanh-Gaussian 정책으로 NoDR / UDR / RSDR × 3 seed, 각 197M step(§7). RSDR이 return CVaR10 177 vs UDR 148, 성공률 CVaR10 0.67 vs 0.22로 꼬리 성능을 개선하고 평균은 같음. 벤치마크 A–E 측정 완료(§8). set_const 모드 비교(jax_compat) 학습 진행 중(§9).
 
 ## 1. 모델 (`src/rsdr_mjwarp/assets/fr3_hand.py`)
 - FR3 v1: Menagerie `franka_fr3/fr3.xml`(commit 14ceccf). 이 기기에 FR3 v2 MJCF가 없어 v1 사용. 실제 보유 기기가 v2라면 같은 코드로 MJCF 경로만 바꾸면 됨.
@@ -179,6 +179,45 @@
 | 4.62–6.00 | 0.01 | 0.06 | 0.25 | 0.61 |
 관절 damping·kp(±10%)에 따른 차이는 0.66–0.70으로 작음. 실패는 무겁고 미끄러운 구석에 몰림(6.1의 불가능 영역과 겹치나, 6.1의 scripted grasp가 못 든 질량 4–6배·마찰 ≥ 1.06에서도 정책은 0.61 성공 → 6.1은 단순 수직 잡기 기준이라 실제 한계보다 보수적).
 
-## 8. 벤치마크 매트릭스 A–E (GPU 단독 측정 후 작성)
+## 8. 벤치마크 매트릭스 A–E (`scripts/bench_fr3.py`, 결과 `bench_fr3.json`)
+RTX 3090 한 장, 다른 프로세스·MPS 없이 단독 측정(2026-11-28). 태스크는 본 실험 env(`fr3_pick_cube_ref_env_cfg`, 적분형 그리퍼 + tanh). policy step = physics 4 step + manager(관측·보상·종료·reset). 정책 네트워크와 PPO update는 포함하지 않음.
+
+**A. DR 없음**
+| worlds | physics step (ms) | physics steps/s | policy step (ms) | policy steps/s | GPU 메모리 (MB) |
+|---:|---:|---:|---:|---:|---:|
+| 256 | 0.50 | 0.51 M | 7.73 | 33 k | 1103 |
+| 1024 | 0.62 | 1.64 M | 8.33 | 123 k | 1429 |
+| 4096 | 1.16 | 3.53 M | 11.14 | 368 k | 2749 |
+policy step 시간 대부분은 manager(Python·torch) 몫: 4096 world에서 physics 4 step이 4.6 ms, 나머지 6.5 ms.
+
+**B. 빠른 DR (pad 마찰, damping, kp)**: 전체 world에 한 번 쓰기 0.67–0.68 ms(world 수와 무관). 매 step 새 ξ를 쓰면 policy step 7.79 → 8.62 ms(256), 8.33 → 9.25(1024), 11.14 → 12.42(4096), 즉 +0.8–1.3 ms.
+
+**C. 느린 DR (상자 질량) + set_const**: set_const 한 번(전체 world) 13.7–13.9 ms, world 수와 무관. policy step (ms), episode 길이 L:
+| worlds | 모드 | 동기 reset L=50 | 비동기 L=50 | 동기 L=500 | 비동기 L=500 |
+|---:|---|---:|---:|---:|---:|
+| 256 | consistent | 8.29 | 26.09 | 8.00 | 15.67 |
+| 256 | jax_compat | 8.49 | 12.47 | 7.95 | 9.70 |
+| 1024 | consistent | 8.78 | 27.17 | 8.37 | 24.74 |
+| 1024 | jax_compat | 11.77 | 13.58 | 8.58 | 12.60 |
+| 4096 | consistent | 11.61 | 30.12 | 11.28 | 30.14 |
+| 4096 | jax_compat | 15.89 | 17.64 | 11.49 | 16.62 |
+- 동기 reset(본 구현: episode 경계에서 모든 world가 함께 reset)이면 set_const는 episode당 1회라 비용이 보이지 않음(consistent 동기 ≈ DR 없음).
+- 비동기 reset이면 거의 매 step set_const(4096 world에서 step의 100%)가 돌아 consistent가 2.7배 느려짐(11.3 → 30.1 ms). 동기 reset 설계를 택한 이유.
+- jax_compat 동기 L=50이 1024·4096 world에서 consistent보다 3–4 ms 느린 것은 원인 미확인(측정 200 step으로 짧음; L=500, 1000 step에서는 차이 없음).
+
+**D. 평가** (Sobol ξ 1024개 × seed 4개, 300 step episode, 임의 선형 정책):
+| seed 묶음 | worlds | 시간 (s) | episodes/s |
+|---:|---:|---:|---:|
+| 1 | 1024 | 12.2 | 336 |
+| 2 | 2048 | 7.1 | 578 |
+| 4 | 4096 | 4.5 | 905 |
+seed 4개를 한 번에 돌리면 2.7배 빠름. 학습 중 평가는 25–30 s(GPU를 다른 학습 6개와 공유, MLP 정책 포함).
+
+**E. episode 중 빠른 DR drift** (4096 world, 매 step random walk): policy step 11.10 → 11.97 ms(+7.8%). 쓴 값과 model에서 다시 읽은 값의 최대 차 6e-8(float32 반올림), 관측 모두 유한, set_const 0회.
+
+**학습 실측** (같은 GPU): 4096 env × 24 step × 2000 iteration = 197M step. 3개 동시(MPS) 7.1 s/iteration → 실행당 약 3.1시간. 6개 동시 8.1–8.4 s/iteration → 실행당 약 6시간(04:35–10:43).
 
 ## 9. 남은 일
+- **set_const 모드 비교** (진행 중, `runs/fr3_compat.sh` → `runs/fr3_tanh_compat`): UDR / RSDR × 3 seed를 jax_compat(질량 변경 후 set_const 없음, JAX 원본 동작)로, 그 외는 §7과 동일. §7(consistent)과 같은 평가로 비교해 여기에 추가.
+- Phase 3 (Safe-RSDR)은 Phase 2 통과 판정 후 시작.
+- 기록: §6의 실패한 설정들(`Rsdr-FR3-PickCube`, `-IntGrip`, `-GraspBonus`, `-MjlabReward`)은 재현용으로 등록을 남겨 둠. 본 실험 태스크는 `Rsdr-FR3-PickCube-IntGrip-Tanh` + `--agent.algorithm.entropy-coef 0.02`.
