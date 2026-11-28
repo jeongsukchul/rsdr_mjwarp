@@ -138,7 +138,46 @@ Phase 2 UDR 정책(무제약, seed 3개)을 비용 후보와 여러 임계값으
 - dual-β pilot(λ lr 0.05): 사용한 C의 EMA ≈ 1–2 < budget 6이라 violation이 −0.05에 붙어 β가 갱신마다 0.25%씩 줄어듦(1.0 → 0.90 @ iteration 574). 잡기가 나타난 뒤(~590) 학습 중 C의 EMA가 예산 6 근처(5.7–6.8)에서 오가며 β는 0.90 → 0.93(@1000)으로 조금 회복. 1000에서 drop 평균 3.25, CVaR10 8.3으로 pilot 중 가장 낮지만 성공률도 0.55로 (c)와 비슷하게 UDR보다 낮음(seed 1개). 잡기 전에는 비용이 예산 아래이므로 cost 쪽으로 덜 기울어짐. gym-f1처럼 budget 0이면 같은 구간에서 β가 계속 올라감(`--agent.rsdr.cost-beta-budget 0`).
 
 ### 10.4 본 실험 (`runs/safe_pick_main.sh`, 3 seed × 2000 iteration, λ lr 0.01)
-lag_udr, lag_rsdr_lagscore (b), lag_rsdr_costscore (c), lag_rsdr_dualcost (d). 비교 기준: 제약 없는 Phase 2 정책(ppo_udr, ppo_rsdr_rewardscore, `check_safe_pick_xi.py --main`). (결과 대기)
+lag_udr, lag_rsdr_lagscore (b), lag_rsdr_costscore (c), lag_rsdr_dualcost (d). 비교 기준: 제약 없는 Phase 2 정책(ppo_udr, ppo_rsdr_rewardscore, `check_safe_pick_xi.py --main`). `compare_safe.py --task pick --root runs/safe_pick_main --final-iter 2000 --reference lag_udr` → `phase3_safe_pick.json`. 평가: ξ 128개(Sobol) × seed 8, seed 평균 후 ξ에 대해 통계, 3 seed의 평균 ± 표준편차.
+
+| config | return 평균 | return CVaR10 | 성공 | corner 성공 | drop 평균 | drop CVaR10 | drop 예산(5) 초과율 | table 평균 | split-half r |
+|---|---|---|---|---|---|---|---|---|---|
+| PPO + UDR (제약 없음) | 275.5±0.3 | 148.6±1.6 | 0.92 | 0.36 | 9.71 | 33.1 | 0.51 | 3.04 | 0.92 |
+| PPO + RSDR reward (제약 없음) | 273.2±6.5 | 177.8±9.9 | 0.96 | 0.78 | 6.73 | 24.2 | 0.44 | 5.96 | 0.77 |
+| Lag + UDR | 219.7±4.0 | 137.4±1.3 | 0.71±0.03 | 0.04 | 5.51±0.09 | 14.2±0.6 | 0.46 | 0.005 | 0.76 |
+| Lag + RSDR (b) Lagrangian score | 202.8±8.6 | 129.0±3.0 | 0.62±0.03 | 0.00 | 5.62±0.27 | 15.4±2.3 | 0.43 | 0.001 | 0.75 |
+| Lag + RSDR (c) cost score | 176.1±15.8 | 123.3±4.5 | 0.45±0.12 | 0.00 | 2.28±0.29 | 8.7±1.0 | 0.19 | 0.000 | 0.66 |
+| Lag + dual-β cost GMMVI (d) | 176.7±12.7 | 123.8±5.7 | 0.45±0.09 | 0.00 | 3.19±0.30 | 11.0±0.5 | 0.25 | 0.008 | 0.69 |
+
+drop 비용(ξ 구간별, seed 평균; 행 = 마찰 [0.5, 0.75) / [0.75, 1.0) / [1.0, 1.25], 열 = 질량 배율 [0.5, 2.33) / [2.33, 4.17) / [4.17, 6]):
+
+| config | 미끄러움 | 중간 | 마찰 큼 |
+|---|---|---|---|
+| PPO + UDR | 2.1 / 17.4 / 19.5 | 0.7 / 7.2 / 26.3 | 0.2 / 2.8 / 11.2 |
+| Lag + UDR | 3.6 / 10.5 / 1.7 | 2.0 / 8.2 / 9.4 | 0.9 / 5.0 / 8.2 |
+| Lag + RSDR (c) | 0.6 / 5.4 / 0.4 | 0.2 / 4.0 / 4.0 | 0.1 / 1.4 / 4.4 |
+| Lag + dual-β (d) | 1.5 / 7.6 / 0.6 | 0.6 / 6.0 / 4.8 | 0.4 / 2.3 / 5.0 |
+
+학습 끝(마지막 50 iteration) 학습 분포에서의 episode drop 비용과 λ:
+
+| config | seed 0 / 1 / 2: 학습 drop | λ_drop | β(d) |
+|---|---|---|---|
+| Lag + UDR | 5.39 / 5.41 / 5.27 | 1.88 / 1.01 / 1.32 | |
+| Lag + RSDR (b) | 4.41 / 3.26 / 4.35 | 1.32 / 0.29 / 0.73 | |
+| Lag + RSDR (c) | 5.08 / 4.93 / 4.98 | 8.56 / 2.20 / 2.44 | |
+| Lag + dual-β (d) | 5.63 / 2.52 / 4.46 | 7.20 / 3.90 / 2.53 | 1.128 / 1.028 / 1.054 |
+
+관찰:
+- **모든 제약 정책이 corner(가장 무겁고 미끄러운 상자)를 포기함**: corner 성공 0–0.04, corner 비용도 낮음(들지 않으면 떨어뜨릴 일도 없음). PPO-Lag는 ξ 평균 제약이라 가장 어려운 ξ를 버리는 것이 가장 싼 해법. 제약 없는 RSDR 정책(corner 성공 0.78)과 정반대.
+- **(c), (d)는 uniform 평가에서 drop이 UDR의 41% / 58%**(CVaR10 61% / 77%), 예산 초과율도 0.19 / 0.25 vs 0.46. 대신 return −20%, 성공 0.45 vs 0.71.
+- **하지만 이것은 더 엄격한 유효 예산 때문일 수 있음**: (c)는 학습 분포 q에서 drop ≈ 5(예산)에 정확히 맞춤. q가 비용이 큰 ξ로 기울어 있으므로 uniform에서는 같은 정책의 비용이 2.3. 즉 (c), (d)는 "q에서 예산 5"를 지켰고 이는 "uniform에서 예산 ≈ 2.3–3.2"와 비슷함. 같은 uniform 비용 수준의 UDR과 비교해야 RSDR의 이득(같은 비용에서 return/성공이 더 높은지)을 판단할 수 있음 → §10.5.
+- (b)는 UDR과 비용이 같고 return·성공만 낮음: Lagrangian score에서는 sampler가 비용이 아니라 "성공 못 하는 ξ"(return이 낮은 무거운 상자)로 가는데, 그 ξ는 제약 정책이 이미 포기한 곳이라 얻는 것이 없음.
+- sampler 질량: (c) corner에 0.019, ESS 0.33; (d) corner 0.009, ESS 0.08. 둘 다 corner(비용 ≈ 0, 정책이 포기)가 아니라 중간 질량 × 미끄러운 영역(비용 최대 구간)으로 감. (d)의 β는 끝에 1.03–1.13(2000 iteration = 갱신 160번).
+- split-half r 0.66–0.76: ξ별 비용은 ξ가 좌우함(SafeReach의 ≈ 0과 다름). 이 태스크에서는 RSDR 효과를 판정할 수 있음.
+
+### 10.5 같은 예산 비교 (`runs/safe_pick_budget.sh`, Lag + UDR, drop 예산 3.5 / 2.5, 3 seed × 2000)
+(결과 대기)
+
 
 ## 9. 남은 일
 - **ξ가 비용을 좌우하는 태스크**(Safe-RSDR 판정에 필요). 학습 전에 기존 정책으로 split-half 신뢰도와 ξ–비용 상관을 먼저 재서(수 분) 통과한 설계만 본 실험. 후보:
