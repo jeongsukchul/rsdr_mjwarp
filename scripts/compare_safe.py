@@ -34,7 +34,8 @@ from pathlib import Path
 
 import numpy as np
 
-CONFIGS = ("ppo_udr", "ppo_rsdr_rewardscore", "cat_udr", "lag_udr", "lag_rsdr_lagscore", "lag_rsdr_costscore")
+CONFIGS = ("ppo_udr", "ppo_rsdr_rewardscore", "cat_udr", "lag_udr", "lag_rsdr_lagscore", "lag_rsdr_costscore",
+           "lag_rsdr_dualcost")
 # corner(g): a-priori hardest xi; bins: (dim, edges) for rows and columns of the cost table.
 TASKS = {
   "reach": {

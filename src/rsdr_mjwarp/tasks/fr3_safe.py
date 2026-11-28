@@ -264,7 +264,10 @@ def fr3_safe_pick_runner_cfg(algorithm: str = "lagrangian", max_iterations: int 
     gamma=0.97, max_iterations=max_iterations, ppo_epochs=8, ppo_minibatches=32, distribution="tanh",
   )
   cfg.algorithm.entropy_coef = 0.02
-  cfg.algorithm = safe_algorithm_cfg(cfg.algorithm, algorithm, cost_limits=SAFE_PICK_COST_LIMITS, lagrangian_lr=0.05)
+  # lambda lr 0.01 (gate pilot, seed 0, 1000 it): at 0.05 the untrained policy's table
+  # pressing drives lambda_table_force to ~9 and grasping appears later (success 0 vs 0.34
+  # at 500; 0.71 vs 0.74 at 1000, drop 6.1 vs 5.4).
+  cfg.algorithm = safe_algorithm_cfg(cfg.algorithm, algorithm, cost_limits=SAFE_PICK_COST_LIMITS, lagrangian_lr=0.01)
   cfg.rsdr.eval_cost_limits = SAFE_PICK_COST_LIMITS
   # Per-xi drop cost repeats across eval seeds (split-half r 0.98 with 16), so 8 suffice.
   cfg.rsdr.eval_num_seeds = 8
