@@ -1,6 +1,6 @@
 # Phase 2 보고 — FR3 + Franka Hand (2026-11-28)
 
-상태: 본 실험 완료. JAX 원본 PandaPickCube 정의(§2.0) + Brax식 tanh-Gaussian 정책으로 NoDR / UDR / RSDR × 3 seed, 각 197M step(§7). RSDR이 return CVaR10 177 vs UDR 148, 성공률 CVaR10 0.67 vs 0.22로 꼬리 성능을 개선하고 평균은 같음. 벤치마크 A–E 측정 완료(§8). set_const 모드 비교(jax_compat) 학습 진행 중(§9).
+상태: 본 실험 완료. JAX 원본 PandaPickCube 정의(§2.0) + Brax식 tanh-Gaussian 정책으로 NoDR / UDR / RSDR × 3 seed, 각 197M step(§7). RSDR이 return CVaR10 177 vs UDR 148, 성공률 CVaR10 0.67 vs 0.22로 꼬리 성능을 개선하고 평균은 같음. 벤치마크 A–E 측정 완료(§8). jax_compat(set_const 없음)는 무거운 상자에서 시뮬레이션이 발산해 FR3에서 쓸 수 없음 → consistent 필수(§9).
 
 ## 1. 모델 (`src/rsdr_mjwarp/assets/fr3_hand.py`)
 - FR3 v1: Menagerie `franka_fr3/fr3.xml`(commit 14ceccf). 이 기기에 FR3 v2 MJCF가 없어 v1 사용. 실제 보유 기기가 v2라면 같은 코드로 MJCF 경로만 바꾸면 됨.
@@ -218,6 +218,11 @@ seed 4개를 한 번에 돌리면 2.7배 빠름. 학습 중 평가는 25–30 s(
 **학습 실측** (같은 GPU): 4096 env × 24 step × 2000 iteration = 197M step. 3개 동시(MPS) 7.1 s/iteration → 실행당 약 3.1시간. 6개 동시 8.1–8.4 s/iteration → 실행당 약 6시간(04:35–10:43).
 
 ## 9. 남은 일
-- **set_const 모드 비교** (진행 중, `runs/fr3_compat.sh` → `runs/fr3_tanh_compat`): UDR / RSDR × 3 seed를 jax_compat(질량 변경 후 set_const 없음, JAX 원본 동작)로, 그 외는 §7과 동일. §7(consistent)과 같은 평가로 비교해 여기에 추가.
+- **set_const 모드 비교 → jax_compat는 FR3에서 쓸 수 없음** (`runs/fr3_compat.sh`, 실패 로그 `runs/crashed_fr3_compat_nan`): UDR / RSDR × 3 seed를 jax_compat로 시작했으나 6개 모두 첫 iteration에서 정책 std가 NaN이 되어 중단("normal expects all elements of std >= 0"). 원인은 관측이 NaN이 되는 world. `scripts/check_fr3_set_const_nan.py`(600 world, random action 100 step)로 재현:
+  | 상자 질량 배율 | 0.5 | 1 | 2 | 3 | 4 | 5 | 6 |
+  |---|---:|---:|---:|---:|---:|---:|---:|
+  | jax_compat: 값이 무한/NaN이 된 world | 0/86 | 0/86 | 1/86 | 0/86 | 4/86 | 28/85 | 41/85 |
+  | consistent | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+  질량을 바꾼 뒤 파생 상수(`body_invweight0`, `dof_invweight0`, `body_subtreemass`, `actuator_acc0` 등)를 원래 질량 기준으로 두면 MuJoCo Warp가 무거운 상자에서 발산함. 어느 상수가 원인인지는 분리하지 않음. JAX 원본(MJX)이 같은 상황에서 발산하지 않은 이유도 확인하지 않음(solver 구현 차이로 추정할 뿐). 결론: FR3의 느린 DR(상자 질량)에는 consistent(episode 경계마다 set_const) 필요. §8 C에서 동기 reset이면 그 비용은 보이지 않음. Phase 1 Cartpole(§9)은 jax_compat에서도 문제 없었음.
 - Phase 3 (Safe-RSDR)은 Phase 2 통과 판정 후 시작.
 - 기록: §6의 실패한 설정들(`Rsdr-FR3-PickCube`, `-IntGrip`, `-GraspBonus`, `-MjlabReward`)은 재현용으로 등록을 남겨 둠. 본 실험 태스크는 `Rsdr-FR3-PickCube-IntGrip-Tanh` + `--agent.algorithm.entropy-coef 0.02`.
