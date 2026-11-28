@@ -48,3 +48,44 @@ def test_cost_stats_worst_is_high_cost():
   assert s["cost_keepout_cvar10"] == (10.0 + 1.5) / 2  # top 2 of 20 xi
   assert np.isclose(s["violation_keepout_mean"], (1.0 + 0.5) / 20)
   assert np.isclose(s["over_budget_keepout_mean"], 1.0 / 20)
+
+
+def test_cost_scheduled_gmmvi_beta_schedule():
+  import math
+
+  import torch
+
+  from rsdr_mjwarp.domain import BoxDomain
+  from rsdr_mjwarp.samplers.base import CostScheduledGMMVI
+
+  dom = BoxDomain(names=("a", "b"), low=(0.0, 0.0), high=(1.0, 1.0), nominal=(0.5, 0.5))
+  s = CostScheduledGMMVI(dom, 1.0, seed=0, target_scale=20.0, cost_budget=0.0, max_rate=0.0025)
+  infos = []
+  for _ in range(5):
+    xi, aux = s.sample(256)
+    cost = 0.2 * xi[:, 0]  # high cost at large a
+    infos.append(s.update(xi, cost, aux))
+  # Cost above the 0 budget: beta grows at the cap every update, never more.
+  assert math.isclose(s.beta, 1.0025**5, rel_tol=1e-9)
+  assert infos[0]["sampler/cost_target_beta_used"] == 1.0
+  assert math.isclose(infos[0]["sampler/cost_effective_raw_beta_used"], 20.0)
+  assert math.isclose(infos[1]["sampler/cost_target_beta_used"], infos[0]["sampler/cost_beta"])
+  # Zero cost: beta holds (rate 0); KL gate: rate 0 while the realized KL exceeds the budget.
+  z = CostScheduledGMMVI(dom, 1.0, seed=0)
+  xi, aux = z.sample(256)
+  z.update(xi, torch.zeros(256), aux)
+  assert z.beta == 1.0
+  g = CostScheduledGMMVI(dom, 1.0, seed=0, kl_budget=1e-9)
+  xi, aux = g.sample(256)
+  info = g.update(xi, 0.2 * xi[:, 0], aux)
+  assert info["sampler/realized_kl"] > 1e-9 and g.beta == 1.0
+  # Mass moves to the high-cost side.
+  xi, _ = s.sample(4096)
+  for _ in range(30):
+    xi, aux = s.sample(256)
+    s.update(xi, 0.2 * xi[:, 0], aux)
+  assert float(s.sample(4096)[0][:, 0].mean()) > 0.55
+  sd = s.state_dict()
+  t = CostScheduledGMMVI(dom, 1.0, seed=1)
+  t.load_state_dict(sd)
+  assert t.beta == s.beta and t.cost_ema == s.cost_ema

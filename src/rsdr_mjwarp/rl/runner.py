@@ -18,18 +18,26 @@ from mjlab.rl import MjlabOnPolicyRunner
 from rsdr_mjwarp.attach.adapters import ADAPTERS
 from rsdr_mjwarp.rl.config import RsdrCfg
 from rsdr_mjwarp.rl.vecenv import RsdrVecEnv
-from rsdr_mjwarp.samplers.base import NominalSampler, RiskSensitiveGMMVI, UniformSampler
+from rsdr_mjwarp.samplers.base import CostScheduledGMMVI, NominalSampler, RiskSensitiveGMMVI, UniformSampler
 from rsdr_mjwarp.samplers.gmmvi.sampler import GMMVIConfig
 
 
 def make_sampler(cfg: RsdrCfg, domain):
-  if cfg.sampler == "gmmvi":
+  if (cfg.sampler == "gmmvi_cost") != (cfg.sampler_score == "cost_raw"):
+    raise ValueError("sampler='gmmvi_cost' and sampler_score='cost_raw' go together")
+  if cfg.sampler in ("gmmvi", "gmmvi_cost"):
     gcfg = GMMVIConfig(
       num_components=cfg.gmmvi_num_components,
       prior_scale=cfg.gmmvi_prior_scale,
       device=cfg.gmmvi_device,
       dtype=cfg.gmmvi_dtype,
     )
+    if cfg.sampler == "gmmvi_cost":
+      return CostScheduledGMMVI(
+        domain, cfg.cost_beta_init, gcfg, seed=cfg.sampler_seed, target_scale=cfg.cost_target_scale,
+        cost_budget=cfg.cost_beta_budget, ema_rate=cfg.cost_beta_ema, rate_gain=cfg.cost_beta_gain,
+        max_rate=cfg.cost_beta_max_rate, kl_budget=cfg.cost_beta_kl_budget,
+      )
     return RiskSensitiveGMMVI(domain, cfg.beta, gcfg, seed=cfg.sampler_seed)
   if cfg.sampler == "uniform":
     return UniformSampler(domain, seed=cfg.sampler_seed)

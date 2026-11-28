@@ -12,7 +12,9 @@ from mjlab.rl import RslRlOnPolicyRunnerCfg
 @dataclass
 class RsdrCfg:
   adapter: str = "cartpole"
-  sampler: Literal["gmmvi", "uniform", "nominal"] = "gmmvi"
+  # gmmvi_cost: GMMVI on the raw rollout cost with a scheduled beta (samplers.base.
+  # CostScheduledGMMVI; needs sampler_score="cost_raw" and cost_beta_init > 0).
+  sampler: Literal["gmmvi", "gmmvi_cost", "uniform", "nominal"] = "gmmvi"
   beta: float = -10.0
   # per_iteration: new xi for every env after each PPO update, applied immediately
   #   (reference semantics). per_episode: xi queued per env, applied at its next reset.
@@ -52,9 +54,20 @@ class RsdrCfg:
   #   lagrangian  J_r - sum_k lambda_k * mean cost_k * sampler_reward_scale / (dt * ppo_reward_scale)
   #               (the PPO-Lagrangian objective per step, in J_r units; lambda from the algorithm)
   #   cost        1 - clip(sampler_cost_scale * sum_k mean cost_k, 0, 1) (safety under the worst xi)
-  sampler_score: Literal["reward", "lagrangian", "cost"] = "reward"
+  #   cost_raw    sum_k mean cost_k (raw units; for sampler="gmmvi_cost")
+  sampler_score: Literal["reward", "lagrangian", "cost", "cost_raw"] = "reward"
   sampler_cost_scale: float = 1.0
   eval_cost_limits: tuple[float, ...] = ()  # budgets for the over-budget rate in evaluation
+  # sampler="gmmvi_cost": log target cost_target_scale * beta_t * C, beta_0 = cost_beta_init,
+  # beta <- beta (1 + clip(cost_beta_gain (EMA(C) - cost_beta_budget), 0, cost_beta_max_rate)),
+  # held while the realized KL(q || Uniform) > cost_beta_kl_budget (0 = no KL gate).
+  cost_beta_init: float = 1.0
+  cost_target_scale: float = 20.0
+  cost_beta_budget: float = 0.0
+  cost_beta_ema: float = 0.1
+  cost_beta_gain: float = 1.0
+  cost_beta_max_rate: float = 0.0025
+  cost_beta_kl_budget: float = 0.0
 
 
 @dataclass
