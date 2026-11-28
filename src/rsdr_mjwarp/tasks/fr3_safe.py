@@ -13,6 +13,9 @@ Rsdr-FR3-SafeReach   ``Rsdr-FR3-Reach`` (reward, observations, actions unchanged
   * xi = (payload_mass [0, 3] kg in the hand, arm_kp_scale_soft [0.3, 1.0]). Soft gains and
     payload make the hand lag and sag (up to ~9 cm off a nominal move at kp x 0.3), so the
     violation risk of a policy depends on xi; the actor does not see xi.
+The robot is the Phase 2 FR3 + hand with the FR3 joint torque limits (87 / 12 N m) on the
+arm actuators (Menagerie's position actuators are unlimited, which let the pilot policy
+command thousands of N m and made the payload irrelevant).
 Costs are raw per-step indicators (not multiplied by dt), so a budget is in violating
 steps per 500-step episode.
 """
@@ -25,7 +28,7 @@ import torch
 from mjlab.managers.reward_manager import RewardTermCfg
 from mjlab.utils.lab_api.math import sample_uniform
 
-from rsdr_mjwarp.assets.fr3_hand import ARM_JOINTS, GRASP_SITE
+from rsdr_mjwarp.assets.fr3_hand import ARM_JOINTS, GRASP_SITE, get_fr3_hand_cfg
 from rsdr_mjwarp.attach.adapters.fr3 import Fr3SafeReachAdapter
 from rsdr_mjwarp.safe.cost import attach_costs
 from rsdr_mjwarp.tasks.fr3 import ReachCommand, ReachCommandCfg, fr3_reach_env_cfg
@@ -129,15 +132,18 @@ SAFE_REACH_COSTS = {
 
 def fr3_safe_reach_env_cfg(play: bool = False, adapter=None):
   cfg = fr3_reach_env_cfg(play=play, adapter=adapter or Fr3SafeReachAdapter())
+  cfg.scene.entities["robot"] = get_fr3_hand_cfg(torque_limited=True)
   old = cfg.commands["ee_target"]
   cfg.commands["ee_target"] = SafeReachCommandCfg(resampling_time_range=old.resampling_time_range)
   return attach_costs(cfg, dict(SAFE_REACH_COSTS))
 
 
-SAFE_REACH_COST_LIMITS = (5.0, 5.0)  # keepout, joint_limit: violating steps per 500-step episode
+# keepout, joint_limit: violating steps per 500-step episode. 5 did not bind under UDR (the
+# mean episode cost was below it, lambda went to 0; docs/reports/phase3_safe.md).
+SAFE_REACH_COST_LIMITS = (1.0, 1.0)
 
 
-def fr3_safe_reach_runner_cfg(algorithm: str = "lagrangian", max_iterations: int = 600):
+def fr3_safe_reach_runner_cfg(algorithm: str = "lagrangian", max_iterations: int = 1000):
   from rsdr_mjwarp.safe.config import safe_algorithm_cfg
   from rsdr_mjwarp.tasks.fr3 import fr3_runner_cfg
 
@@ -145,7 +151,15 @@ def fr3_safe_reach_runner_cfg(algorithm: str = "lagrangian", max_iterations: int
   cfg = fr3_runner_cfg(
     f"rsdr_fr3_safe_reach_{algorithm}", "fr3_safe_reach", sampler_reward_scale=0.5, max_iterations=max_iterations
   )
-  cfg.algorithm = safe_algorithm_cfg(cfg.algorithm, algorithm, cost_limits=SAFE_REACH_COST_LIMITS)
+  # lambda is updated once per 500-step episode (all envs finish together), i.e. every ~21
+  # iterations; lr 0.01 moved it 0.5 -> 0.87 in 600 iterations in the pilot, too slow.
+  cfg.algorithm = safe_algorithm_cfg(cfg.algorithm, algorithm, cost_limits=SAFE_REACH_COST_LIMITS, lagrangian_lr=0.05)
   cfg.rsdr.eval_cost_limits = SAFE_REACH_COST_LIMITS
   cfg.rsdr.eval_interval = 100
+  # Per-xi cost is dominated by the target draws (whether a target pair needs a crossing),
+  # so 16 evaluation seeds per xi, side by side (16k worlds).
+  cfg.rsdr.eval_num_seeds = 16
+  cfg.rsdr.eval_seed_batch = 16
+  # "cost" sampler score: J = 0 when 5% of the steps violate a constraint.
+  cfg.rsdr.sampler_cost_scale = 20.0
   return cfg

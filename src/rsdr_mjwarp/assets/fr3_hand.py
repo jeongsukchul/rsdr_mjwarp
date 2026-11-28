@@ -161,10 +161,27 @@ ARTICULATION = EntityArticulationInfoCfg(
 ACTION_SCALE: dict[str, float] = {**{j: 0.5 for j in ARM_JOINTS}, "finger_joint1": _FINGER_OPEN}
 
 
-def get_fr3_hand_cfg() -> EntityCfg:
+# FR3 joint torque limits (N m, Franka FR3 datasheet). Menagerie's fr3.xml position
+# actuators have no force limit, so an aggressive policy can command thousands of N m.
+FR3_TORQUE_LIMITS = (87.0, 87.0, 87.0, 87.0, 12.0, 12.0, 12.0)
+
+
+def get_fr3_hand_spec_torque_limited() -> mujoco.MjSpec:
+  """``get_fr3_hand_spec`` with the arm position actuators clipped to the FR3 torque limits."""
+  spec = get_fr3_hand_spec()
+  for joint, limit in zip(ARM_JOINTS, FR3_TORQUE_LIMITS, strict=True):
+    act = spec.actuator(joint)
+    act.forcerange = (-limit, limit)
+    act.forcelimited = mujoco.mjtLimited.mjLIMITED_TRUE
+  return spec
+
+
+def get_fr3_hand_cfg(torque_limited: bool = False) -> EntityCfg:
+  """Phase 1-2 tasks use the Menagerie actuators as they are; the Phase 3 safe tasks use
+  ``torque_limited=True``."""
   return EntityCfg(
     init_state=HOME_KEYFRAME,
     collisions=(COLLISION,),
-    spec_fn=get_fr3_hand_spec,
+    spec_fn=get_fr3_hand_spec_torque_limited if torque_limited else get_fr3_hand_spec,
     articulation=ARTICULATION,
   )
