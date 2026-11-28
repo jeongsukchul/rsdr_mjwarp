@@ -29,6 +29,7 @@ mjlab, MuJoCo Warp, RSL-RL은 수정하지 않음. 비용은 env cfg에 event te
 | `lagrangian` (b) | J_r − Σ_k λ_k · 평균 비용_k · sampler_reward_scale / (dt · ppo_reward_scale): PPO-Lagrangian 목적을 step당 J_r 단위로 바꾼 것. λ는 학습기의 현재 값 |
 | `cost` (c) | 1 − clip(sampler_cost_scale · Σ_k 평균 비용_k, 0, 1): 비용이 큰 ξ를 최악으로 봄 |
 β = −10이면 모두 J가 낮은 ξ(보상이 낮거나, Lagrangian이 낮거나, 비용이 큰 ξ)에 sampler 질량이 감.
+- **(d) dual-β cost GMMVI** (`--agent.rsdr.sampler gmmvi_cost --agent.rsdr.sampler-score cost_raw`, 실행 스크립트 `METHODS=rsdrcost`; `samplers/base.py:DualBetaGMMVI`): gym-f1 `RewardCostGMMVISampler`(cost-only, `configs/base.yaml`)를 그대로 옮김. β = 1/λ_c, GMMVI target log = β_t · cost_score_scale · C (C = episode 비용 합, PPO-Lag 단위). 갱신 후 EMA_c ← 0.5·EMA_c + 0.5·(이번 갱신의 평균 C), EMA 초기값 = budget = PPO-Lag 예산 합(SafePick 5+1 = 6). violation = clip(EMA − budget, ±0.05), log λ_c ← log λ_c − 0.05·violation, λ_c ∈ [1e-3, 1e3] → β는 갱신마다 최대 ±0.25%. 이번 갱신에는 바뀌기 전 β를 씀. 로그 이름도 같음(`sampler/cost_target_beta_used`, `sampler/cost_beta`, `sampler/cost_effective_raw_beta_used` = β_t·scale, `sampler/cost_ema`, `cost_dual_lambda`, `cost_budget_violation`). 달라진 점: (i) gym-f1의 C는 rollout당 0/1 충돌 수라 scale 20 = 충돌당 +20; 여기 C는 위반 step 수(낙하 1번 ≈ 10–20 step)라 SafePick은 scale 1(낙하당 ≈ +20). (ii) gym-f1의 안정화 GMMVI(component/joint KL 0.001, weight step 0.001, 8배 history)는 옮기지 않고 RSDR 참조 GMMVI 내부를 그대로 씀. (iii) SafePick 2000 iteration = sampler 갱신 160번이라 β는 [0.67, 1.49] 밖으로 못 감. 보상 쪽(β = −1/λ_r, KL(q‖U)의 EMA를 반경 0.1에 맞춤)은 `gmmvi_kl`로 있으나 본 실험에는 안 씀.
 - λ는 ξ 전체에 하나라서 제약은 ξ에 대한 평균으로만 만족됨(작업지시 7.3). ξ별 최악을 직접 제약하는 exact-penalty dual(SCARED식)은 아직 구현하지 않음.
 
 ## 5. 평가 (`src/rsdr_mjwarp/evaluation/evaluator.py`)
@@ -123,7 +124,21 @@ Phase 2 UDR 정책(무제약, seed 3개)을 비용 후보와 여러 임계값으
 
 ### 10.3 Gate pilot (seed 0, 1000 iteration; `runs/safe_pick_pilots.sh`)
 학습 안 된 정책은 테이블을 episode당 20–60 step 누름 → λ_table_force가 처음 두 번의 갱신에서 ~4로 뜀(lr 0.05). Phase 2에서 잡기는 iteration 750–1000 사이에 처음 나타났으므로, 큰 초기 λ가 잡기 학습을 막는지 먼저 확인: PPO-Lag + UDR(λ lr 0.05 / 0.01), CaT + UDR, PPO-Lag + RSDR(cost score).
-(결과 대기)
+| arm | 500: 성공 | 1000: return | 1000: 성공 | 1000: drop 평균 / CVaR10 | 1000: table 평균 | λ_drop / λ_table (1000) |
+|---|---|---|---|---|---|---|
+| Lag + UDR, λ lr 0.05 | 0 | 215.8 | 0.71 | 6.12 / 17.9 | 0.007 | 2.68 / 1.14 (table 최대 9.4 @300) |
+| Lag + UDR, λ lr 0.01 | 0.34 | 215.9 | 0.74 | 5.44 / 14.1 | 0.003 | 1.03 / 2.64 (table 최대 4.2) |
+| CaT + UDR | 0 | 150.0 | **0** | 0.00 / 0.00 | 0.005 | – |
+| Lag(0.05) + RSDR (c) cost score | 0.22 | 192.3 | 0.56 | 3.80 / 10.5 | 0 | 3.05 / 3.41 |
+| Lag(0.05) + dual-β cost GMMVI | 0 (@500) | (진행 중) | | | | |
+
+(평가: ξ 128개 × seed 8, 비용 = episode당 위반 step 수, 예산 drop 5 / table 1. 참고: 제약 없는 Phase 2 정책은 drop 평균 9.7(UDR) / 6.7(RSDR).)
+- **CaT는 탈락**: 1000 iteration까지 잡기가 한 번도 안 나옴(return 150에서 정체). 낙하·테이블 접촉 때 soft termination이 들어 올리기 시도 자체를 벌함. 본 실험에서 뺌.
+- **λ lr 0.01 선택**: 학습 초기 테이블 누르기로 lr 0.05에서는 λ_table이 9까지 올라 잡기가 늦게 나타남(500에서 성공 0 vs 0.34). 1000에서는 둘 다 성공 0.7대, drop은 0.01이 조금 낮음. 둘 다 drop 평균이 아직 예산 5 근처/위(수렴 중).
+- dual-β pilot(λ lr 0.05): 사용한 C의 EMA ≈ 1–2 < budget 6이라 violation이 −0.05에 붙어 β가 갱신마다 0.25%씩 줄어듦(1.0 → 0.90 @ iteration 574). 잡기 전에는 비용이 예산 아래이므로 cost 쪽으로 덜 기울어짐. gym-f1처럼 budget 0이면 같은 구간에서 β가 계속 올라감(`--agent.rsdr.cost-beta-budget 0`).
+
+### 10.4 본 실험 (`runs/safe_pick_main.sh`, 3 seed × 2000 iteration, λ lr 0.01)
+lag_udr, lag_rsdr_lagscore (b), lag_rsdr_costscore (c), lag_rsdr_dualcost (d). 비교 기준: 제약 없는 Phase 2 정책(ppo_udr, ppo_rsdr_rewardscore, `check_safe_pick_xi.py --main`). (결과 대기)
 
 ## 9. 남은 일
 - **ξ가 비용을 좌우하는 태스크**(Safe-RSDR 판정에 필요). 학습 전에 기존 정책으로 split-half 신뢰도와 ξ–비용 상관을 먼저 재서(수 분) 통과한 설계만 본 실험. 후보:
