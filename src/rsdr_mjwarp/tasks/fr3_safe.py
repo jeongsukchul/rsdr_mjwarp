@@ -272,4 +272,9 @@ def fr3_safe_pick_runner_cfg(algorithm: str = "lagrangian", max_iterations: int 
   # "cost" sampler score: J = 0 when 10% of the steps violate (unconstrained: mean 4%,
   # worst 10% of xi ~11%).
   cfg.rsdr.sampler_cost_scale = 10.0
+  # sampler="gmmvi_cost" (gym-f1 dual-beta cost GMMVI): their score is a 0/1 collision count
+  # per rollout with scale 20 (+20 log target per collision). Here the score is the episode
+  # cost in violating steps (one dropped box ~10-20 steps, mean ~10, up to ~60), so scale
+  # 1 gives ~+20 per drop. Budget: the PPO-Lag budgets (5 + 1), as in gym-f1.
+  cfg.rsdr.cost_score_scale = 1.0
   return cfg

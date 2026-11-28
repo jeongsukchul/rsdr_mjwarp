@@ -45,6 +45,7 @@ for seed in $SEEDS; do
       udr) sampler=uniform ;;
       rsdr) sampler=gmmvi ;;
       rsdrcost) sampler=gmmvi_cost ;;  # needs --agent.rsdr.sampler-score cost_raw
+      rsdrkl) sampler=gmmvi_kl ;;
       *) echo "unknown method $method" >&2; exit 1 ;;
     esac
     if [ "$PARALLEL" -le 1 ]; then

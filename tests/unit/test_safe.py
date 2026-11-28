@@ -50,42 +50,48 @@ def test_cost_stats_worst_is_high_cost():
   assert np.isclose(s["over_budget_keepout_mean"], 1.0 / 20)
 
 
-def test_cost_scheduled_gmmvi_beta_schedule():
+def test_dual_beta_gmmvi_matches_gym_f1_rules():
   import math
 
   import torch
 
   from rsdr_mjwarp.domain import BoxDomain
-  from rsdr_mjwarp.samplers.base import CostScheduledGMMVI
+  from rsdr_mjwarp.samplers.base import DualBetaGMMVI
 
   dom = BoxDomain(names=("a", "b"), low=(0.0, 0.0), high=(1.0, 1.0), nominal=(0.5, 0.5))
-  s = CostScheduledGMMVI(dom, 1.0, seed=0, target_scale=20.0, cost_budget=0.0, max_rate=0.0025)
+  # Cost mode, their base.yaml: log update, lr 0.05, EMA decay 0.5, clip 0.05, budget 0.
+  s = DualBetaGMMVI(dom, seed=0, mode="cost", initial_beta=1.0, budget=0.0, score_scale=20.0)
   infos = []
   for _ in range(5):
     xi, aux = s.sample(256)
-    cost = 0.2 * xi[:, 0]  # high cost at large a
-    infos.append(s.update(xi, cost, aux))
-  # Cost above the 0 budget: beta grows at the cap every update, never more.
-  assert math.isclose(s.beta, 1.0025**5, rel_tol=1e-9)
+    infos.append(s.update(xi, xi[:, 0], aux))  # episode cost ~0.5, higher at large a
+  # EMA of ~0.5 > budget 0: the 0.05 clip binds, beta grows by exp(0.05 * 0.05) per update.
+  assert math.isclose(s.beta, math.exp(5 * 0.0025), rel_tol=1e-6)
   assert infos[0]["sampler/cost_target_beta_used"] == 1.0
   assert math.isclose(infos[0]["sampler/cost_effective_raw_beta_used"], 20.0)
   assert math.isclose(infos[1]["sampler/cost_target_beta_used"], infos[0]["sampler/cost_beta"])
-  # Zero cost: beta holds (rate 0); KL gate: rate 0 while the realized KL exceeds the budget.
-  z = CostScheduledGMMVI(dom, 1.0, seed=0)
+  assert math.isclose(infos[0]["sampler/cost_ema"], 0.5 * infos[0]["sampler/cost_value"], rel_tol=1e-6)  # ema_0 = budget
+  # Under budget: beta shrinks; zero violation: beta holds.
+  u = DualBetaGMMVI(dom, seed=0, mode="cost", initial_beta=1.0, budget=10.0)
+  xi, aux = u.sample(256)
+  u.update(xi, torch.zeros(256), aux)
+  assert math.isclose(u.beta, math.exp(-0.0025), rel_tol=1e-6)
+  z = DualBetaGMMVI(dom, seed=0, mode="cost", initial_beta=1.0, budget=0.0)
   xi, aux = z.sample(256)
   z.update(xi, torch.zeros(256), aux)
   assert z.beta == 1.0
-  g = CostScheduledGMMVI(dom, 1.0, seed=0, kl_budget=1e-9)
-  xi, aux = g.sample(256)
-  info = g.update(xi, 0.2 * xi[:, 0], aux)
-  assert info["sampler/realized_kl"] > 1e-9 and g.beta == 1.0
   # Mass moves to the high-cost side.
-  xi, _ = s.sample(4096)
   for _ in range(30):
     xi, aux = s.sample(256)
-    s.update(xi, 0.2 * xi[:, 0], aux)
+    s.update(xi, xi[:, 0], aux)
   assert float(s.sample(4096)[0][:, 0].mean()) > 0.55
-  sd = s.state_dict()
-  t = CostScheduledGMMVI(dom, 1.0, seed=1)
-  t.load_state_dict(sd)
-  assert t.beta == s.beta and t.cost_ema == s.cost_ema
+  t = DualBetaGMMVI(dom, seed=1, mode="cost")
+  t.load_state_dict(s.state_dict())
+  assert t.beta == s.beta and t.ema == s.ema and t.dual == s.dual
+  # Reward mode: KL(q || U) above the radius raises lambda (linear), i.e. |beta| shrinks.
+  r = DualBetaGMMVI(dom, seed=0, mode="reward", initial_beta=-20.0, budget=0.1, dual_lr=1e-3, dual_update="linear",
+                    ema_decay=0.9, violation_clip=0.025)
+  xi, aux = r.sample(256)
+  info = r.update(xi, torch.rand(256), aux)
+  assert info["sampler/reward_value"] > 0.1  # the initial GMM is narrow
+  assert math.isclose(r.dual, 0.05 + 1e-3 * 0.025, rel_tol=1e-6) and r.beta < 0 and abs(r.beta) < 20.0

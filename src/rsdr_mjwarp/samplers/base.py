@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import torch
@@ -81,63 +82,91 @@ class RiskSensitiveGMMVI:
     self.gmmvi.load_state_dict(sd["gmmvi"])
 
 
-class CostScheduledGMMVI(RiskSensitiveGMMVI):
-  """GMMVI on the rollout cost with a scheduled, non-decreasing beta (Safe-RSDR).
+class DualBetaGMMVI(RiskSensitiveGMMVI):
+  """GMMVI whose inverse temperature is set by a dual variable (port of gym-f1
+  safe_racing.samplers.gmmvi.RewardCostGMMVISampler + samplers/dual.py, one sampler at a
+  time: their base.yaml runs the cost sampler only, gmm_reward_fraction 0).
 
-  The score of an episode is its raw cost C (sum over the cost terms of the per-step mean,
-  i.e. a violation rate for indicator costs; ``sampler_score="cost_raw"``). The GMMVI log
-  target is ``target_scale * beta_t * C`` with beta_t > 0, so high-cost xi get more mass.
-  After each update, in raw cost units:
-
-    ema    <- C_batch_mean (first update) or (1 - ema_rate) ema + ema_rate C_batch_mean
-    rate    = clip(rate_gain * (ema - cost_budget), 0, max_rate)
-    rate    = 0 if the realized KL(q || Uniform) of the sampler exceeds kl_budget (> 0)
-    beta   <- beta * (1 + rate)
-
-  With cost_budget 0 beta only grows or holds; at most max_rate per update (0.25%: 160
-  updates at the cap take beta 1 -> 1.49). Logged per update: sampler/cost_target_beta_used
-  (beta_t used now), sampler/cost_beta (beta_{t+1}), sampler/cost_effective_raw_beta_used
-  (target_scale * beta_t), sampler/cost_ema, sampler/realized_kl, sampler/cost_beta_rate.
+  mode="cost" (high-cost search, beta = 1 / lambda > 0): score C = episode cost (sum over
+    steps and cost terms, the PPO-Lag units); log target = beta * score_scale * C.
+    value = mean C of the batch (the completed episodes, i.e. their PPO-Lag feedback
+    ``completed_cost_sums / count``); ema <- decay ema + (1 - decay) value (ema_0 = budget);
+    violation = clip(ema - budget, +-violation_clip); lambda <- lambda - lr * violation
+    ("linear") or log lambda <- log lambda - lr * violation ("log", multiplicative), clipped
+    to [lambda_min, lambda_max]. Over budget beta grows, under budget it shrinks; with
+    their defaults (log, lr 0.05, clip 0.05) by at most exp(0.0025) per update.
+  mode="reward" (low-return search, beta = -1 / lambda < 0): log target = beta * J; value =
+    KL(q || Uniform) estimated on the batch before the update (mean log q + log volume);
+    ema as above (ema_0 = kl_radius); lambda <- clip(lambda + lr * clip(ema - kl_radius)):
+    more KL than the radius -> larger lambda -> smaller |beta|.
+  The beta used for an update is the one before the dual step (their order). Logged as in
+  gym-f1: sampler/<mode>_target_beta_used, sampler/<mode>_beta (next), sampler/<mode>_dual_lambda,
+  sampler/<mode>_ema, sampler/<mode>_budget_violation, and for cost
+  sampler/cost_effective_raw_beta_used = beta * score_scale.
   """
 
   def __init__(
-    self, domain: BoxDomain, beta: float, cfg: GMMVIConfig | None = None, seed: int = 0, *, target_scale: float = 20.0,
-    cost_budget: float = 0.0, ema_rate: float = 0.1, rate_gain: float = 1.0, max_rate: float = 0.0025,
-    kl_budget: float = 0.0,
+    self, domain: BoxDomain, cfg: GMMVIConfig | None = None, seed: int = 0, *, mode: str = "cost",
+    initial_beta: float = 1.0, budget: float = 0.0, score_scale: float = 20.0, dual_lr: float = 0.05,
+    dual_update: str = "log", ema_decay: float = 0.5, violation_clip: float | None = 0.05,
+    lambda_min: float = 1e-3, lambda_max: float = 1e3,
   ):
-    if beta <= 0:
-      raise ValueError(f"cost-scheduled GMMVI needs beta > 0 (mass on high cost), got {beta}")
-    super().__init__(domain, beta, cfg, seed)
-    self.target_scale, self.cost_budget, self.ema_rate = target_scale, cost_budget, ema_rate
-    self.rate_gain, self.max_rate, self.kl_budget = rate_gain, max_rate, kl_budget
-    self.cost_ema: float | None = None
+    if mode not in ("cost", "reward"):
+      raise ValueError(f"mode must be 'cost' or 'reward', got {mode!r}")
+    if (mode == "cost") != (initial_beta > 0):
+      raise ValueError(f"{mode} sampler needs beta {'> 0' if mode == 'cost' else '< 0'}, got {initial_beta}")
+    if dual_update not in ("linear", "log"):
+      raise ValueError("dual_update must be 'linear' or 'log'")
+    if not 0.0 <= ema_decay < 1.0 or budget < 0 or not 0 < lambda_min < lambda_max:
+      raise ValueError("bad dual settings")
+    super().__init__(domain, initial_beta, cfg, seed)
+    self.mode, self.budget, self.score_scale = mode, budget, score_scale
+    self.dual_lr, self.dual_update, self.ema_decay, self.violation_clip = dual_lr, dual_update, ema_decay, violation_clip
+    self.lambda_min, self.lambda_max = lambda_min, lambda_max
+    self.dual = abs(1.0 / initial_beta)
+    self.ema = budget
+
+  def _beta(self, dual: float) -> float:
+    return 1.0 / dual if self.mode == "cost" else -1.0 / dual
 
   def update(self, xi: torch.Tensor, scores: torch.Tensor, aux: Any, gen_index=None, snapshots=None) -> dict[str, float]:
     scores = scores.to(self.gmmvi.device, self.gmmvi.dtype)
-    beta_used = self.beta
-    effective = self.target_scale * beta_used
-    info = self.gmmvi.update(xi, effective * scores, aux, gen_index=gen_index, snapshots=snapshots)
-    c = float(scores.mean())
-    self.cost_ema = c if self.cost_ema is None else (1.0 - self.ema_rate) * self.cost_ema + self.ema_rate * c
-    rate = min(max(self.rate_gain * (self.cost_ema - self.cost_budget), 0.0), self.max_rate)
-    realized_kl = info["gmm/kl_to_uniform"]
-    if self.kl_budget > 0 and realized_kl > self.kl_budget:
-      rate = 0.0
-    self.beta = beta_used * (1.0 + rate)
+    beta_used = self._beta(self.dual)
+    scale = self.score_scale if self.mode == "cost" else 1.0
+    info = self.gmmvi.update(xi, beta_used * scale * scores, aux, gen_index=gen_index, snapshots=snapshots)
+    value = float(scores.mean()) if self.mode == "cost" else info["gmm/kl_to_uniform"]
+    self.ema = self.ema_decay * self.ema + (1.0 - self.ema_decay) * value
+    violation = self.ema - self.budget
+    if self.violation_clip is not None:
+      violation = min(max(violation, -self.violation_clip), self.violation_clip)
+    # Cost: their learning rate is -cost_dual_lr (violation lowers lambda = raises beta).
+    lr = -self.dual_lr if self.mode == "cost" else self.dual_lr
+    if self.dual_update == "log":
+      lo, hi = math.log(self.lambda_min), math.log(self.lambda_max)
+      new = math.exp(min(max(math.log(min(max(self.dual, self.lambda_min), self.lambda_max)) + lr * violation, lo), hi))
+    else:
+      new = self.dual + lr * violation
+    new = min(max(new, self.lambda_min), self.lambda_max)
+    old, self.dual = self.dual, new
+    self.beta = self._beta(new)
+    m = self.mode
     info.update({
-      "sampler/cost_target_beta_used": beta_used,
-      "sampler/cost_beta": self.beta,
-      "sampler/cost_effective_raw_beta_used": effective,
-      "sampler/cost_ema": self.cost_ema,
-      "sampler/cost_batch_mean": c,
-      "sampler/realized_kl": realized_kl,
-      "sampler/cost_beta_rate": rate,
+      f"sampler/{m}_target_beta_used": beta_used,
+      f"sampler/{m}_beta": self.beta,
+      f"sampler/{m}_dual_lambda": new,
+      f"sampler/{m}_beta_relative_change": old / new - 1.0,
+      f"sampler/{m}_ema": self.ema,
+      f"sampler/{m}_value": value,
+      f"sampler/{m}_budget": self.budget,
+      f"sampler/{m}_budget_violation": violation,
     })
+    if m == "cost":
+      info["sampler/cost_effective_raw_beta_used"] = beta_used * scale
     return info
 
   def state_dict(self) -> dict:
-    return {**super().state_dict(), "cost_ema": self.cost_ema}
+    return {**super().state_dict(), "dual": self.dual, "ema": self.ema}
 
   def load_state_dict(self, sd: dict) -> None:
     super().load_state_dict(sd)
-    self.cost_ema = sd.get("cost_ema")
+    self.dual, self.ema = sd["dual"], sd["ema"]

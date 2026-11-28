@@ -18,14 +18,14 @@ from mjlab.rl import MjlabOnPolicyRunner
 from rsdr_mjwarp.attach.adapters import ADAPTERS
 from rsdr_mjwarp.rl.config import RsdrCfg
 from rsdr_mjwarp.rl.vecenv import RsdrVecEnv
-from rsdr_mjwarp.samplers.base import CostScheduledGMMVI, NominalSampler, RiskSensitiveGMMVI, UniformSampler
+from rsdr_mjwarp.samplers.base import DualBetaGMMVI, NominalSampler, RiskSensitiveGMMVI, UniformSampler
 from rsdr_mjwarp.samplers.gmmvi.sampler import GMMVIConfig
 
 
 def make_sampler(cfg: RsdrCfg, domain):
   if (cfg.sampler == "gmmvi_cost") != (cfg.sampler_score == "cost_raw"):
     raise ValueError("sampler='gmmvi_cost' and sampler_score='cost_raw' go together")
-  if cfg.sampler in ("gmmvi", "gmmvi_cost"):
+  if cfg.sampler in ("gmmvi", "gmmvi_cost", "gmmvi_kl"):
     gcfg = GMMVIConfig(
       num_components=cfg.gmmvi_num_components,
       prior_scale=cfg.gmmvi_prior_scale,
@@ -33,10 +33,18 @@ def make_sampler(cfg: RsdrCfg, domain):
       dtype=cfg.gmmvi_dtype,
     )
     if cfg.sampler == "gmmvi_cost":
-      return CostScheduledGMMVI(
-        domain, cfg.cost_beta_init, gcfg, seed=cfg.sampler_seed, target_scale=cfg.cost_target_scale,
-        cost_budget=cfg.cost_beta_budget, ema_rate=cfg.cost_beta_ema, rate_gain=cfg.cost_beta_gain,
-        max_rate=cfg.cost_beta_max_rate, kl_budget=cfg.cost_beta_kl_budget,
+      budget = sum(cfg.eval_cost_limits) if cfg.cost_beta_budget is None else cfg.cost_beta_budget
+      return DualBetaGMMVI(
+        domain, gcfg, seed=cfg.sampler_seed, mode="cost", initial_beta=cfg.cost_beta_init, budget=budget,
+        score_scale=cfg.cost_score_scale, dual_lr=cfg.cost_dual_lr, dual_update=cfg.cost_dual_update,
+        ema_decay=cfg.cost_dual_ema_decay, violation_clip=cfg.cost_violation_clip,
+        lambda_min=cfg.dual_lambda_min, lambda_max=cfg.dual_lambda_max,
+      )
+    if cfg.sampler == "gmmvi_kl":
+      return DualBetaGMMVI(
+        domain, gcfg, seed=cfg.sampler_seed, mode="reward", initial_beta=cfg.beta, budget=cfg.reward_kl_radius,
+        dual_lr=cfg.reward_dual_lr, dual_update="linear", ema_decay=cfg.reward_dual_ema_decay,
+        violation_clip=cfg.reward_violation_clip, lambda_min=cfg.dual_lambda_min, lambda_max=cfg.dual_lambda_max,
       )
     return RiskSensitiveGMMVI(domain, cfg.beta, gcfg, seed=cfg.sampler_seed)
   if cfg.sampler == "uniform":

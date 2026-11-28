@@ -12,9 +12,8 @@ from mjlab.rl import RslRlOnPolicyRunnerCfg
 @dataclass
 class RsdrCfg:
   adapter: str = "cartpole"
-  # gmmvi_cost: GMMVI on the raw rollout cost with a scheduled beta (samplers.base.
-  # CostScheduledGMMVI; needs sampler_score="cost_raw" and cost_beta_init > 0).
-  sampler: Literal["gmmvi", "gmmvi_cost", "uniform", "nominal"] = "gmmvi"
+  # gmmvi_cost / gmmvi_kl: dual-beta GMMVI (see cost_beta_init below).
+  sampler: Literal["gmmvi", "gmmvi_cost", "gmmvi_kl", "uniform", "nominal"] = "gmmvi"
   beta: float = -10.0
   # per_iteration: new xi for every env after each PPO update, applied immediately
   #   (reference semantics). per_episode: xi queued per env, applied at its next reset.
@@ -54,20 +53,29 @@ class RsdrCfg:
   #   lagrangian  J_r - sum_k lambda_k * mean cost_k * sampler_reward_scale / (dt * ppo_reward_scale)
   #               (the PPO-Lagrangian objective per step, in J_r units; lambda from the algorithm)
   #   cost        1 - clip(sampler_cost_scale * sum_k mean cost_k, 0, 1) (safety under the worst xi)
-  #   cost_raw    sum_k mean cost_k (raw units; for sampler="gmmvi_cost")
+  #   cost_raw    sum_k episode cost_k (raw PPO-Lag units; for sampler="gmmvi_cost")
   sampler_score: Literal["reward", "lagrangian", "cost", "cost_raw"] = "reward"
   sampler_cost_scale: float = 1.0
   eval_cost_limits: tuple[float, ...] = ()  # budgets for the over-budget rate in evaluation
-  # sampler="gmmvi_cost": log target cost_target_scale * beta_t * C, beta_0 = cost_beta_init,
-  # beta <- beta (1 + clip(cost_beta_gain (EMA(C) - cost_beta_budget), 0, cost_beta_max_rate)),
-  # held while the realized KL(q || Uniform) > cost_beta_kl_budget (0 = no KL gate).
+  # Dual-beta GMMVI (samplers.base.DualBetaGMMVI, port of gym-f1's RewardCostGMMVISampler;
+  # defaults = their configs/base.yaml). sampler="gmmvi_cost": beta = 1/lambda, log target
+  # beta * cost_score_scale * C (C = episode cost, sampler_score="cost_raw"), lambda from the
+  # EMA of the batch's episode cost vs cost_beta_budget (None: sum of eval_cost_limits, the
+  # PPO-Lag budgets). sampler="gmmvi_kl": beta = -1/lambda on the reward score, lambda from
+  # the EMA of KL(q || Uniform) vs reward_kl_radius.
   cost_beta_init: float = 1.0
-  cost_target_scale: float = 20.0
-  cost_beta_budget: float = 0.0
-  cost_beta_ema: float = 0.1
-  cost_beta_gain: float = 1.0
-  cost_beta_max_rate: float = 0.0025
-  cost_beta_kl_budget: float = 0.0
+  cost_score_scale: float = 20.0
+  cost_beta_budget: float | None = None
+  cost_dual_lr: float = 0.05
+  cost_dual_update: Literal["linear", "log"] = "log"
+  cost_dual_ema_decay: float = 0.5
+  cost_violation_clip: float = 0.05
+  reward_kl_radius: float = 0.1
+  reward_dual_lr: float = 1e-3
+  reward_dual_ema_decay: float = 0.9
+  reward_violation_clip: float = 0.025
+  dual_lambda_min: float = 1e-3
+  dual_lambda_max: float = 1e3
 
 
 @dataclass

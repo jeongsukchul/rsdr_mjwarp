@@ -136,7 +136,7 @@ class RsdrVecEnv:
       raise ValueError(f"sampler_score={kind!r} needs extras['cost'] from the env")
     mean_cost = self._cost_total / self.score.count.clamp(min=1)[:, None]  # [N, K]
     if kind == "cost_raw":
-      return mean_cost.sum(-1)
+      return self._cost_total.sum(-1)  # episode cost, PPO-Lag units
     if kind == "cost":
       return 1.0 - torch.clamp(self.rsdr_cfg.sampler_cost_scale * mean_cost.sum(-1), 0.0, 1.0)
     if kind == "lagrangian":
