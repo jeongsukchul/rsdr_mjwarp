@@ -1,4 +1,5 @@
-"""FR3 benchmark matrix (work order 6.5), measured on the pick-cube task.
+"""FR3 benchmark matrix (work order 6.5), measured on the Phase 2 main task
+(Rsdr-FR3-PickCube-IntGrip-Tanh: reference box, integrated gripper, tanh actions).
 
 A  no DR: physics steps/s (sim.step, CUDA graph) and policy steps/s (env.step, 4
    physics steps + managers), GPU memory, for 256 / 1024 / 4096 worlds.
@@ -38,10 +39,8 @@ def make_env(num_envs: int, episode_s: float | None = None, mode: str = "consist
 
   from rsdr_mjwarp.attach.adapters.fr3 import Fr3DynamicsAdapter
   from rsdr_mjwarp.attach.terms import RsdrEnvState
-  from rsdr_mjwarp.tasks.fr3 import fr3_pick_cube_env_cfg
-
   adapter = Fr3DynamicsAdapter()
-  cfg = fr3_pick_cube_env_cfg(adapter=adapter)
+  cfg = main_task_cfg(adapter)
   cfg.scene.num_envs = num_envs
   if episode_s is not None:
     cfg.episode_length_s = episode_s
@@ -49,6 +48,12 @@ def make_env(num_envs: int, episode_s: float | None = None, mode: str = "consist
   u = env.unwrapped
   u.rsdr = RsdrEnvState(u, adapter, mode)
   return env, adapter
+
+
+def main_task_cfg(adapter):
+  from rsdr_mjwarp.tasks.fr3 import fr3_pick_cube_ref_env_cfg
+
+  return fr3_pick_cube_ref_env_cfg(adapter=adapter, gripper="integrated", squash=True)
 
 
 def random_xi(adapter, n, gen=None):
@@ -172,20 +177,21 @@ def bench_d(points, seeds, batches, episode_s=None):
   from rsdr_mjwarp.attach.adapters.fr3 import Fr3DynamicsAdapter
   from rsdr_mjwarp.evaluation.evaluator import GridEvaluator
   from rsdr_mjwarp.evaluation.metrics import sobol_points
-  from rsdr_mjwarp.tasks.fr3 import fr3_pick_cube_env_cfg
-
   out = []
   adapter = Fr3DynamicsAdapter()
   pts = sobol_points(points, adapter.domain.low, adapter.domain.high, 0)
-  cfg = fr3_pick_cube_env_cfg(adapter=Fr3DynamicsAdapter())
+  cfg = main_task_cfg(Fr3DynamicsAdapter())
   if episode_s is not None:
     cfg.episode_length_s = episode_s
   num_actions = 8
   torch.manual_seed(0)
-  w = torch.randn(32, num_actions, device=DEVICE) * 0.1
+  w = {}
 
   def policy(obs):
-    return torch.tanh(obs["actor"] @ w)
+    x = obs["actor"]
+    if "w" not in w:
+      w["w"] = torch.randn(x.shape[-1], num_actions, device=DEVICE) * 0.1
+    return x @ w["w"]
 
   for b in batches:
     t0 = time.perf_counter()
