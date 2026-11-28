@@ -7,8 +7,13 @@ Per run: per-xi seed means first, then over xi: return mean / CVaR10 (lowest 10%
 per cost: mean / CVaR10 (highest 10%) / max, violation rate (episodes with cost > 0) and
 over-budget rate (episode cost > budget), each as mean over xi and over the worst 10% xi.
 Worst region: the 10% of xi with the highest keep-out + joint-limit cost of the reference
-config (seed-averaged over its runs). Sampler mass there: self-normalized q over the
-(uniform, quasi-random) xi points. Table: costs by payload x kp bins.
+config (seed-averaged over its runs); it is selected on the same noisy per-xi means it is
+scored on, so it favours every config over the reference. Hence also: a fixed a-priori
+region (payload >= 2 kg and kp scale <= 0.53, the heaviest / softest corner), and the
+split-half reliability of the per-xi cost (correlation between the means over eval seeds
+0-7 and 8-15; near 0 means the per-xi differences are target-draw noise, not xi).
+Sampler mass there: self-normalized q over the (uniform, quasi-random) xi points. Table:
+costs by payload x kp bins.
 
   .venv/bin/python scripts/compare_safe.py --root runs/safe_main --final-iter 1000
 """
@@ -56,6 +61,12 @@ def run_stats(run: dict, limits: tuple[float, ...], worst: np.ndarray) -> dict[s
   out["violation_any_cvar10"] = top((total > 0).mean(0))
   out["worst_region_cost_total"] = float(total.mean(0)[worst].mean())
   out["worst_region_violation_any"] = float((total > 0).mean(0)[worst].mean())
+  g = run["grid"]
+  corner = (g[:, 0] >= 2.0) & (g[:, 1] <= 0.5333)
+  out["corner_cost_total"] = float(total.mean(0)[corner].mean())
+  out["corner_violation_any"] = float((total > 0).mean(0)[corner].mean())
+  h = total.shape[0] // 2
+  out["split_half_r"] = float(np.corrcoef(total[:h].mean(0), total[h:].mean(0))[0, 1])
   for k, name in enumerate(names):
     c = costs[:, :, k]
     out[f"cost_{name}_mean"] = float(c.mean(0).mean())
@@ -69,6 +80,9 @@ def run_stats(run: dict, limits: tuple[float, ...], worst: np.ndarray) -> dict[s
     logq = run["sampler_log_density"].astype(np.float64)
     q = np.exp(logq - logq.max())
     out["sampler_mass_in_worst_region"] = float(q[worst].sum() / q.sum())
+    out["sampler_mass_in_corner"] = float(q[corner].sum() / q.sum())
+    qn = q / q.sum()
+    out["sampler_ess_fraction"] = float(1.0 / (qn**2).sum() / len(qn))
   return out
 
 
@@ -108,7 +122,8 @@ def main():
   with open(args.out, "w") as f:
     json.dump(report, f, indent=1)
   cols = ("return_mean", "return_cvar10", "cost_total_mean", "cost_total_cvar10", "violation_any_mean", "violation_any_cvar10",
-          "over_budget_keepout_mean", "worst_region_cost_total", "worst_region_violation_any", "sampler_mass_in_worst_region")
+          "over_budget_keepout_mean", "worst_region_cost_total", "corner_cost_total", "corner_violation_any",
+          "split_half_r", "sampler_mass_in_corner", "sampler_ess_fraction")
   print("config".ljust(20) + " ".join(c[:14].rjust(15) for c in cols))
   for c in CONFIGS:
     if c not in report:
