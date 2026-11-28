@@ -130,12 +130,12 @@ Phase 2 UDR 정책(무제약, seed 3개)을 비용 후보와 여러 임계값으
 | Lag + UDR, λ lr 0.01 | 0.34 | 215.9 | 0.74 | 5.44 / 14.1 | 0.003 | 1.03 / 2.64 (table 최대 4.2) |
 | CaT + UDR | 0 | 150.0 | **0** | 0.00 / 0.00 | 0.005 | – |
 | Lag(0.05) + RSDR (c) cost score | 0.22 | 192.3 | 0.56 | 3.80 / 10.5 | 0 | 3.05 / 3.41 |
-| Lag(0.05) + dual-β cost GMMVI | 0 (@500) | (진행 중) | | | | |
+| Lag(0.05) + dual-β cost GMMVI (d) | 0 | 189.0 | 0.55 | 3.25 / 8.32 | 0 | 4.00 / 3.01 |
 
 (평가: ξ 128개 × seed 8, 비용 = episode당 위반 step 수, 예산 drop 5 / table 1. 참고: 제약 없는 Phase 2 정책은 drop 평균 9.7(UDR) / 6.7(RSDR).)
 - **CaT는 탈락**: 1000 iteration까지 잡기가 한 번도 안 나옴(return 150에서 정체). 낙하·테이블 접촉 때 soft termination이 들어 올리기 시도 자체를 벌함. 본 실험에서 뺌.
 - **λ lr 0.01 선택**: 학습 초기 테이블 누르기로 lr 0.05에서는 λ_table이 9까지 올라 잡기가 늦게 나타남(500에서 성공 0 vs 0.34). 1000에서는 둘 다 성공 0.7대, drop은 0.01이 조금 낮음. 둘 다 drop 평균이 아직 예산 5 근처/위(수렴 중).
-- dual-β pilot(λ lr 0.05): 사용한 C의 EMA ≈ 1–2 < budget 6이라 violation이 −0.05에 붙어 β가 갱신마다 0.25%씩 줄어듦(1.0 → 0.90 @ iteration 574). 잡기 전에는 비용이 예산 아래이므로 cost 쪽으로 덜 기울어짐. gym-f1처럼 budget 0이면 같은 구간에서 β가 계속 올라감(`--agent.rsdr.cost-beta-budget 0`).
+- dual-β pilot(λ lr 0.05): 사용한 C의 EMA ≈ 1–2 < budget 6이라 violation이 −0.05에 붙어 β가 갱신마다 0.25%씩 줄어듦(1.0 → 0.90 @ iteration 574). 잡기가 나타난 뒤(~590) 학습 중 C의 EMA가 예산 6 근처(5.7–6.8)에서 오가며 β는 0.90 → 0.93(@1000)으로 조금 회복. 1000에서 drop 평균 3.25, CVaR10 8.3으로 pilot 중 가장 낮지만 성공률도 0.55로 (c)와 비슷하게 UDR보다 낮음(seed 1개). 잡기 전에는 비용이 예산 아래이므로 cost 쪽으로 덜 기울어짐. gym-f1처럼 budget 0이면 같은 구간에서 β가 계속 올라감(`--agent.rsdr.cost-beta-budget 0`).
 
 ### 10.4 본 실험 (`runs/safe_pick_main.sh`, 3 seed × 2000 iteration, λ lr 0.01)
 lag_udr, lag_rsdr_lagscore (b), lag_rsdr_costscore (c), lag_rsdr_dualcost (d). 비교 기준: 제약 없는 Phase 2 정책(ppo_udr, ppo_rsdr_rewardscore, `check_safe_pick_xi.py --main`). (결과 대기)
