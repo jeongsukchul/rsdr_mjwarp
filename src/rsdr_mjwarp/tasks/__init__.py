@@ -112,3 +112,15 @@ for _suffix, _alg in (("", "lagrangian"), ("-CaT", "cat"), ("-PPO", "ppo")):
     rl_cfg=fr3_safe_reach_runner_cfg(_alg),
     runner_cls=RsdrRunner,
   )
+
+# Phase 3: safe pick (Phase 2 main pick task + drop / table-force costs).
+from rsdr_mjwarp.tasks.fr3_safe import fr3_safe_pick_env_cfg, fr3_safe_pick_runner_cfg  # noqa: E402
+
+for _suffix, _alg in (("", "lagrangian"), ("-CaT", "cat"), ("-PPO", "ppo")):
+  register_mjlab_task(
+    task_id=f"Rsdr-FR3-SafePickCube{_suffix}",
+    env_cfg=fr3_safe_pick_env_cfg(),
+    play_env_cfg=fr3_safe_pick_env_cfg(play=True),
+    rl_cfg=fr3_safe_pick_runner_cfg(_alg),
+    runner_cls=RsdrRunner,
+  )

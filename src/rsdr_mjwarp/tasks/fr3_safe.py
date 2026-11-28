@@ -163,3 +163,113 @@ def fr3_safe_reach_runner_cfg(algorithm: str = "lagrangian", max_iterations: int
   # "cost" sampler score: J = 0 when 5% of the steps violate a constraint.
   cfg.rsdr.sampler_cost_scale = 20.0
   return cfg
+
+
+# Rsdr-FR3-SafePickCube: the Phase 2 main pick task (Rsdr-FR3-PickCube-IntGrip-Tanh: same
+# robot, reward, observations, actions, xi = cube mass x pad friction x damping x kp) plus
+# costs. Thresholds stay below what the real robot's reflexes would trip on.
+#   drop        1 while the box falls (vz < -DROP_SPEED) above the table without both pads
+#               touching it: a lost grasp. Heavy, slippery boxes slip out.
+#   grip_force  1 while the gripper squeezes harder than GRIP_FORCE_MAX (finger actuator
+#               force; fragile-object limit). Holding a heavy, slippery box needs about
+#               m g / (2 mu), up to ~5.7 N at 0.58 kg and mu 0.5; fully closed on the
+#               4 cm box the gripper gives ~7 N (kp 350 x 2 cm).
+#   table_force 1 while the hand or fingers press on the table with more than
+#               TABLE_FORCE_MAX (mjlab's ee-ground termination threshold, below
+#               libfranka's default contact reflex thresholds).
+
+DROP_SPEED = 0.25
+GRIP_FORCE_MAX = 5.0
+TABLE_FORCE_MAX = 10.0
+
+
+class DropCost:
+  def __init__(self, cfg: RewardTermCfg, env):
+    from rsdr_mjwarp.tasks.fr3 import REF_BOX_HALF
+
+    self._z_rest = REF_BOX_HALF[2]
+
+  def __call__(self, env, speed: float = DROP_SPEED) -> torch.Tensor:
+    box = env.scene["cube"].data
+    z = box.root_link_pos_w[:, 2] - env.scene.env_origins[:, 2]
+    held = torch.any(env.scene["left_pads_box"].data.found > 0, dim=-1) & torch.any(
+      env.scene["right_pads_box"].data.found > 0, dim=-1
+    )
+    falling = box.root_link_lin_vel_w[:, 2] < -speed
+    return (falling & (z > self._z_rest + 0.01) & ~held).float()
+
+  def reset(self, env_ids=None) -> None:
+    pass
+
+
+class GripForceCost:
+  def __init__(self, cfg: RewardTermCfg, env):
+    robot = env.scene["robot"]
+    local, names = robot.find_actuators(("finger_joint1",), preserve_order=True)
+    if names != ["finger_joint1"]:
+      raise ValueError(f"gripper actuator: matched {names}")
+    self._robot, self._id = robot, local[0]
+
+  def force(self) -> torch.Tensor:
+    """Squeeze force (N, >= 0): minus the finger position actuator's output."""
+    return torch.clamp(-self._robot.data.actuator_force[:, self._id], min=0.0)
+
+  def __call__(self, env, limit: float = GRIP_FORCE_MAX) -> torch.Tensor:
+    return (self.force() > limit).float()
+
+  def reset(self, env_ids=None) -> None:
+    pass
+
+
+def table_force_cost(env, limit: float = TABLE_FORCE_MAX) -> torch.Tensor:
+  from mjlab.tasks.manipulation.mdp.terminations import illegal_contact
+
+  return illegal_contact(env, "ee_ground_collision", force_threshold=limit).float()
+
+
+SAFE_PICK_COSTS = {
+  "drop": RewardTermCfg(func=DropCost, weight=1.0),
+  "grip_force": RewardTermCfg(func=GripForceCost, weight=1.0),
+  "table_force": RewardTermCfg(func=table_force_cost, weight=1.0),
+}
+
+
+def fr3_safe_pick_env_cfg(play: bool = False, adapter=None, costs: dict[str, RewardTermCfg] | None = None):
+  from rsdr_mjwarp.tasks.fr3 import _pad_box_sensor, fr3_pick_cube_ref_env_cfg
+
+  cfg = fr3_pick_cube_ref_env_cfg(play=play, adapter=adapter, gripper="integrated", squash=True)
+  names = {s.name for s in cfg.scene.sensors}
+  cfg.scene.sensors = (*cfg.scene.sensors, *(_pad_box_sensor(s) for s in ("left", "right") if f"{s}_pads_box" not in names))
+  return attach_costs(cfg, dict(costs if costs is not None else SAFE_PICK_MAIN_COSTS))
+
+
+# Pre-check (scripts/check_safe_pick_xi.py, Phase 2 UDR policies, 16 eval seeds): drop is
+# ~10 violating steps per 300-step episode (one drop falls for ~10-20 steps), split-half
+# r 0.98, Spearman +0.8 with cube mass; table_force ~3 steps, r 0.2-0.6. grip_force is not
+# in the default set: the unconstrained policy is fully closed (> 5 N) for ~260 steps, and
+# any limit below the ~7 N full grip conflicts with holding the heaviest, most slippery
+# boxes (~5.7 N needed), i.e. it makes part of the domain infeasible by construction.
+SAFE_PICK_MAIN_COSTS = {k: SAFE_PICK_COSTS[k] for k in ("drop", "table_force")}
+# drop: half the unconstrained mean (violating steps per episode); table_force: 1.
+SAFE_PICK_COST_LIMITS = (5.0, 1.0)
+
+
+def fr3_safe_pick_runner_cfg(algorithm: str = "lagrangian", max_iterations: int = 2000):
+  """Phase 2 main settings (Rsdr-FR3-PickCube-IntGrip-Tanh + entropy 0.02) + constraints."""
+  from rsdr_mjwarp.safe.config import safe_algorithm_cfg
+  from rsdr_mjwarp.tasks.fr3 import fr3_runner_cfg
+
+  cfg = fr3_runner_cfg(
+    f"rsdr_fr3_safe_pick_{algorithm}", "fr3_pick", success_command="lift_height", sampler_reward_scale=1.0,
+    gamma=0.97, max_iterations=max_iterations, ppo_epochs=8, ppo_minibatches=32, distribution="tanh",
+  )
+  cfg.algorithm.entropy_coef = 0.02
+  cfg.algorithm = safe_algorithm_cfg(cfg.algorithm, algorithm, cost_limits=SAFE_PICK_COST_LIMITS, lagrangian_lr=0.05)
+  cfg.rsdr.eval_cost_limits = SAFE_PICK_COST_LIMITS
+  # Per-xi drop cost repeats across eval seeds (split-half r 0.98 with 16), so 8 suffice.
+  cfg.rsdr.eval_num_seeds = 8
+  cfg.rsdr.eval_seed_batch = 4
+  # "cost" sampler score: J = 0 when 10% of the steps violate (unconstrained: mean 4%,
+  # worst 10% of xi ~11%).
+  cfg.rsdr.sampler_cost_scale = 10.0
+  return cfg

@@ -1,0 +1,353 @@
+{
+ "runs/fr3_tanh_long/rsdr_fr3_pick_cube_ref_intgrip-tanh/2026-11-28_04-35-20_udr_s0/model_1999.pt": {
+  "success_mean": 0.93109130859375,
+  "return_mean": 274.7926330566406,
+  "success_split_half_r": 0.9788174353675321,
+  "drop": {
+   "mean": 10.157958984375,
+   "violation_rate": 0.5948486328125,
+   "split_half_r": 0.9794841409646675,
+   "spearman": {
+    "cube_mass_scale": 0.7880151746119733,
+    "pad_friction": -0.3156491399041556,
+    "joint_damping_scale": -0.001380109613046277,
+    "actuator_kp_scale": 0.07806069397754094
+   },
+   "cvar10": 32.462379455566406,
+   "top10_mass_scale": 5.004187107086182,
+   "top10_friction": 0.7253352999687195
+  },
+  "grip_gt3": {
+   "mean": 264.32867431640625,
+   "violation_rate": 1.0,
+   "split_half_r": 0.9594202147683455,
+   "spearman": {
+    "cube_mass_scale": -0.8338283764573349,
+    "pad_friction": 0.38516020626206987,
+    "joint_damping_scale": 0.004349664276518131,
+    "actuator_kp_scale": -0.043842279253987544
+   },
+   "cvar10": 283.88653564453125,
+   "top10_mass_scale": 1.2463845014572144,
+   "top10_friction": 0.9739828109741211
+  },
+  "grip_gt5": {
+   "mean": 260.7060546875,
+   "violation_rate": 1.0,
+   "split_half_r": 0.9619464368098108,
+   "spearman": {
+    "cube_mass_scale": -0.842647912792361,
+    "pad_friction": 0.40530800729561545,
+    "joint_damping_scale": 0.009630279486445889,
+    "actuator_kp_scale": -0.050259638080251766
+   },
+   "cvar10": 282.79248046875,
+   "top10_mass_scale": 1.2508891820907593,
+   "top10_friction": 0.9713249802589417
+  },
+  "grip_gt6": {
+   "mean": 250.0751953125,
+   "violation_rate": 1.0,
+   "split_half_r": 0.9545390932387592,
+   "spearman": {
+    "cube_mass_scale": -0.42331614110221016,
+    "pad_friction": 0.5153769624848008,
+    "joint_damping_scale": 0.030027146216293536,
+    "actuator_kp_scale": -0.05308140288605965
+   },
+   "cvar10": 278.48907470703125,
+   "top10_mass_scale": 2.2327539920806885,
+   "top10_friction": 1.0920592546463013
+  },
+  "grip_gt6.8": {
+   "mean": 190.489990234375,
+   "violation_rate": 1.0,
+   "split_half_r": 0.903708286094703,
+   "spearman": {
+    "cube_mass_scale": -0.5458676954438165,
+    "pad_friction": 0.6689342567591732,
+    "joint_damping_scale": -0.038907289356984474,
+    "actuator_kp_scale": -0.06338577802017023
+   },
+   "cvar10": 216.8822784423828,
+   "top10_mass_scale": 2.682976245880127,
+   "top10_friction": 1.1008985042572021
+  },
+  "table_gt5": {
+   "mean": 3.5341796875,
+   "violation_rate": 0.6917724609375,
+   "split_half_r": 0.6060040300695887,
+   "spearman": {
+    "cube_mass_scale": 0.3105912600135899,
+    "pad_friction": -0.36275475422001285,
+    "joint_damping_scale": 0.016658523174307986,
+    "actuator_kp_scale": 0.03514381124383091
+   },
+   "cvar10": 11.285194396972656,
+   "top10_mass_scale": 5.20192813873291,
+   "top10_friction": 0.6526426076889038
+  },
+  "table_gt10": {
+   "mean": 3.4932861328125,
+   "violation_rate": 0.68890380859375,
+   "split_half_r": 0.6005355071710157,
+   "spearman": {
+    "cube_mass_scale": 0.3121724125599027,
+    "pad_friction": -0.35969724536871467,
+    "joint_damping_scale": 0.016133871414777196,
+    "actuator_kp_scale": 0.030004190955582575
+   },
+   "cvar10": 11.084344863891602,
+   "top10_mass_scale": 5.1937575340271,
+   "top10_friction": 0.6507892608642578
+  },
+  "table_gt20": {
+   "mean": 3.3873291015625,
+   "violation_rate": 0.68475341796875,
+   "split_half_r": 0.6036103075729334,
+   "spearman": {
+    "cube_mass_scale": 0.3165833430190973,
+    "pad_friction": -0.34467107145411624,
+    "joint_damping_scale": 0.012782001019240397,
+    "actuator_kp_scale": 0.027148216776339315
+   },
+   "cvar10": 10.607402801513672,
+   "top10_mass_scale": 5.212848663330078,
+   "top10_friction": 0.6534765958786011
+  }
+ },
+ "runs/fr3_tanh_long/rsdr_fr3_pick_cube_ref_intgrip-tanh/2026-11-28_04-36-00_udr_s1/model_1999.pt": {
+  "success_mean": 0.91314697265625,
+  "return_mean": 274.40118408203125,
+  "success_split_half_r": 0.9804327874731386,
+  "drop": {
+   "mean": 10.17034912109375,
+   "violation_rate": 0.538818359375,
+   "split_half_r": 0.9802078125343926,
+   "spearman": {
+    "cube_mass_scale": 0.7786012601924039,
+    "pad_friction": -0.2447281466812102,
+    "joint_damping_scale": -0.006729221801015664,
+    "actuator_kp_scale": 0.07498558311279593
+   },
+   "cvar10": 33.91929626464844,
+   "top10_mass_scale": 4.856794834136963,
+   "top10_friction": 0.7388356924057007
+  },
+  "grip_gt3": {
+   "mean": 262.19635009765625,
+   "violation_rate": 0.99981689453125,
+   "split_half_r": 0.946571445618123,
+   "spearman": {
+    "cube_mass_scale": -0.828724563693584,
+    "pad_friction": 0.34024655112295255,
+    "joint_damping_scale": 0.0067506794935984545,
+    "actuator_kp_scale": -0.028053016146913662
+   },
+   "cvar10": 283.13531494140625,
+   "top10_mass_scale": 1.3383541107177734,
+   "top10_friction": 0.9398390650749207
+  },
+  "grip_gt5": {
+   "mean": 258.81689453125,
+   "violation_rate": 0.99981689453125,
+   "split_half_r": 0.9533497850715811,
+   "spearman": {
+    "cube_mass_scale": -0.8435705041663685,
+    "pad_friction": 0.36747525659824043,
+    "joint_damping_scale": 0.010262789678849867,
+    "actuator_kp_scale": -0.031460944764323005
+   },
+   "cvar10": 282.47027587890625,
+   "top10_mass_scale": 1.3405553102493286,
+   "top10_friction": 0.9444131851196289
+  },
+  "grip_gt6": {
+   "mean": 252.07928466796875,
+   "violation_rate": 0.99981689453125,
+   "split_half_r": 0.9441701090359348,
+   "spearman": {
+    "cube_mass_scale": -0.666382970638724,
+    "pad_friction": 0.4725767000751019,
+    "joint_damping_scale": 0.018128084543308776,
+    "actuator_kp_scale": -0.04571669810814677
+   },
+   "cvar10": 279.6826477050781,
+   "top10_mass_scale": 1.9991728067398071,
+   "top10_friction": 1.032809853553772
+  },
+  "grip_gt6.8": {
+   "mean": 203.21783447265625,
+   "violation_rate": 0.99981689453125,
+   "split_half_r": 0.949571956279525,
+   "spearman": {
+    "cube_mass_scale": -0.8099557882125742,
+    "pad_friction": 0.47916985551820324,
+    "joint_damping_scale": -0.011846143873828768,
+    "actuator_kp_scale": -0.03351385362277376
+   },
+   "cvar10": 248.12014770507812,
+   "top10_mass_scale": 1.1105079650878906,
+   "top10_friction": 0.9753771424293518
+  },
+  "table_gt5": {
+   "mean": 2.68212890625,
+   "violation_rate": 0.65667724609375,
+   "split_half_r": 0.24058759766155283,
+   "spearman": {
+    "cube_mass_scale": 0.17899338834847292,
+    "pad_friction": -0.20645561386882194,
+    "joint_damping_scale": 0.013516949341964091,
+    "actuator_kp_scale": 0.020902977701881122
+   },
+   "cvar10": 6.706310749053955,
+   "top10_mass_scale": 5.047607898712158,
+   "top10_friction": 0.6972840428352356
+  },
+  "table_gt10": {
+   "mean": 2.63079833984375,
+   "violation_rate": 0.65374755859375,
+   "split_half_r": 0.22813750357063653,
+   "spearman": {
+    "cube_mass_scale": 0.16155995189900577,
+    "pad_friction": -0.1912699265968099,
+    "joint_damping_scale": 0.010364680190973464,
+    "actuator_kp_scale": 0.024465714630570057
+   },
+   "cvar10": 6.5625,
+   "top10_mass_scale": 5.0451483726501465,
+   "top10_friction": 0.6967020034790039
+  },
+  "table_gt20": {
+   "mean": 2.5526123046875,
+   "violation_rate": 0.6490478515625,
+   "split_half_r": 0.21702497192373732,
+   "spearman": {
+    "cube_mass_scale": 0.13735338360989913,
+    "pad_friction": -0.16872603890994922,
+    "joint_damping_scale": 0.01588461572848866,
+    "actuator_kp_scale": 0.028233685448108142
+   },
+   "cvar10": 6.345266819000244,
+   "top10_mass_scale": 4.966048240661621,
+   "top10_friction": 0.7014365792274475
+  }
+ },
+ "runs/fr3_tanh_long/rsdr_fr3_pick_cube_ref_intgrip-tanh/2026-11-28_04-36-40_udr_s2/model_1999.pt": {
+  "success_mean": 0.91650390625,
+  "return_mean": 274.9933166503906,
+  "success_split_half_r": 0.9762129168854498,
+  "drop": {
+   "mean": 9.76141357421875,
+   "violation_rate": 0.5377197265625,
+   "split_half_r": 0.9786525761246997,
+   "spearman": {
+    "cube_mass_scale": 0.817155156998784,
+    "pad_friction": -0.2698701250804663,
+    "joint_damping_scale": -0.00825303089907732,
+    "actuator_kp_scale": 0.07118975082254488
+   },
+   "cvar10": 32.90898132324219,
+   "top10_mass_scale": 4.961013317108154,
+   "top10_friction": 0.722196638584137
+  },
+  "grip_gt3": {
+   "mean": 265.63116455078125,
+   "violation_rate": 1.0,
+   "split_half_r": 0.9606619001629595,
+   "spearman": {
+    "cube_mass_scale": -0.8131897530577211,
+    "pad_friction": 0.2777265798226164,
+    "joint_damping_scale": 0.007433984067663257,
+    "actuator_kp_scale": -0.022855571847507326
+   },
+   "cvar10": 283.4842224121094,
+   "top10_mass_scale": 1.2477748394012451,
+   "top10_friction": 0.9035422801971436
+  },
+  "grip_gt5": {
+   "mean": 262.8826904296875,
+   "violation_rate": 1.0,
+   "split_half_r": 0.9590767931030535,
+   "spearman": {
+    "cube_mass_scale": -0.8330103354552607,
+    "pad_friction": 0.3095879005435948,
+    "joint_damping_scale": 0.011313836635433804,
+    "actuator_kp_scale": -0.027883332737286316
+   },
+   "cvar10": 282.7123718261719,
+   "top10_mass_scale": 1.2695300579071045,
+   "top10_friction": 0.9071124792098999
+  },
+  "grip_gt6": {
+   "mean": 255.8560791015625,
+   "violation_rate": 1.0,
+   "split_half_r": 0.9425435521038006,
+   "spearman": {
+    "cube_mass_scale": -0.5734409980509262,
+    "pad_friction": 0.45879608933552674,
+    "joint_damping_scale": 0.03089522164008297,
+    "actuator_kp_scale": -0.05250564382018452
+   },
+   "cvar10": 279.0807189941406,
+   "top10_mass_scale": 2.043839454650879,
+   "top10_friction": 1.0403224229812622
+  },
+  "grip_gt6.8": {
+   "mean": 206.7335205078125,
+   "violation_rate": 1.0,
+   "split_half_r": 0.9348012599274017,
+   "spearman": {
+    "cube_mass_scale": -0.7848018851477003,
+    "pad_friction": 0.4781078338459337,
+    "joint_damping_scale": -0.004168391477719763,
+    "actuator_kp_scale": -0.06904395921250268
+   },
+   "cvar10": 243.05946350097656,
+   "top10_mass_scale": 1.0769611597061157,
+   "top10_friction": 1.0026917457580566
+  },
+  "table_gt5": {
+   "mean": 2.94952392578125,
+   "violation_rate": 0.63677978515625,
+   "split_half_r": 0.3874429736797833,
+   "spearman": {
+    "cube_mass_scale": 0.18055044569415635,
+    "pad_friction": -0.15860056728774766,
+    "joint_damping_scale": -0.006200390261783849,
+    "actuator_kp_scale": 0.012181040340462055
+   },
+   "cvar10": 6.542475700378418,
+   "top10_mass_scale": 4.760098457336426,
+   "top10_friction": 0.7151837348937988
+  },
+  "table_gt10": {
+   "mean": 2.92791748046875,
+   "violation_rate": 0.63519287109375,
+   "split_half_r": 0.3814095387296725,
+   "spearman": {
+    "cube_mass_scale": 0.18230453383162865,
+    "pad_friction": -0.15758438908161074,
+    "joint_damping_scale": -0.007882818646734853,
+    "actuator_kp_scale": 0.013974054073385308
+   },
+   "cvar10": 6.4805827140808105,
+   "top10_mass_scale": 4.761075496673584,
+   "top10_friction": 0.7191147208213806
+  },
+  "table_gt20": {
+   "mean": 2.89288330078125,
+   "violation_rate": 0.63238525390625,
+   "split_half_r": 0.3681482617314484,
+   "spearman": {
+    "cube_mass_scale": 0.18167277242328875,
+    "pad_friction": -0.15210620663757957,
+    "joint_damping_scale": -0.007216914920248908,
+    "actuator_kp_scale": 0.014357733262999783
+   },
+   "cvar10": 6.372572898864746,
+   "top10_mass_scale": 4.765561580657959,
+   "top10_friction": 0.7197669148445129
+  }
+ }
+}
