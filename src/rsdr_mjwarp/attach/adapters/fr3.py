@@ -8,6 +8,10 @@ Default xi (ranges of the JAX PandaPickCube ``dr_range``, one scalar per group):
 Optional per-body ``link_mass_scale/<body>`` groups ([0.9, 1.1], slow) cover the
 reference's link-mass randomization.
 
+Safe reach (Phase 3) groups, not in the reference:
+  payload_mass         [0, 3] kg  point mass added to the hand at its COM (FR3 payload 3 kg) slow
+  arm_kp_scale_soft    [0.3, 1.0] kp of the 7 arm position actuators x s (kv unchanged)    fast
+
 Every index is looked up by name through the mjlab entity and cached, so the two bugs of
 the reference (``mass.at[:11]`` shifting link masses by one body; the right pad overwriting
 the left pad's friction) cannot occur; tests/gpu/test_fr3_adapter.py checks both.
@@ -37,6 +41,11 @@ class ParamGroup:
   high: float
   nominal: float
   slow: bool
+  kind: str = ""  # field family; defaults to the name
+
+  @property
+  def family(self) -> str:
+    return self.kind or self.name
 
 
 GROUPS: dict[str, ParamGroup] = {
@@ -44,6 +53,8 @@ GROUPS: dict[str, ParamGroup] = {
   "pad_friction": ParamGroup("pad_friction", 0.5, 1.25, 1.0, False),
   "joint_damping_scale": ParamGroup("joint_damping_scale", 0.9, 1.1, 1.0, False),
   "actuator_kp_scale": ParamGroup("actuator_kp_scale", 0.9, 1.1, 1.0, False),
+  "payload_mass": ParamGroup("payload_mass", 0.0, 3.0, 0.0, True),
+  "arm_kp_scale_soft": ParamGroup("arm_kp_scale_soft", 0.3, 1.0, 1.0, False, kind="actuator_kp_scale"),
 }
 DEFAULT_GROUPS = ("cube_mass_scale", "pad_friction", "joint_damping_scale", "actuator_kp_scale")
 LINK_MASS_PREFIX = "link_mass_scale/"
@@ -53,7 +64,7 @@ def group(name: str) -> ParamGroup:
   if name in GROUPS:
     return GROUPS[name]
   if name.startswith(LINK_MASS_PREFIX):
-    return ParamGroup(name, 0.9, 1.1, 1.0, True)
+    return ParamGroup(name, 0.9, 1.1, 1.0, True, kind="link_mass")
   raise KeyError(f"unknown FR3 parameter group {name!r}")
 
 
@@ -78,13 +89,15 @@ class Fr3DynamicsAdapter:
     self.robot, self.cube = robot, cube
     fields: list[str] = []
     for g in self.params:
-      if g.name == "cube_mass_scale" or g.name.startswith(LINK_MASS_PREFIX):
+      if g.family in ("cube_mass_scale", "link_mass"):
         fields += ["body_mass", "body_inertia"]
-      elif g.name == "pad_friction":
+      elif g.family == "payload_mass":
+        fields += ["body_mass"]
+      elif g.family == "pad_friction":
         fields += ["geom_friction"]
-      elif g.name == "joint_damping_scale":
+      elif g.family == "joint_damping_scale":
         fields += ["dof_damping"]
-      elif g.name == "actuator_kp_scale":
+      elif g.family == "actuator_kp_scale":
         fields += ["actuator_gainprm", "actuator_biasprm"]
     self.model_fields = tuple(dict.fromkeys(fields))
     self._ids: dict[str, torch.Tensor] | None = None
@@ -107,28 +120,31 @@ class Fr3DynamicsAdapter:
       return local, names
 
     for g in self.params:
-      if g.name == "cube_mass_scale":
+      if g.family == "payload_mass":
+        local, names = one(robot.find_bodies("^hand$"), f"body 'hand' in {self.robot!r}")
+        ids[g.name] = robot.indexing.body_ids[local].to(dev, torch.long)
+      elif g.family == "cube_mass_scale":
         cube = env.scene[self.cube]
         local, _ = one(cube.find_bodies(self.cube), f"body {self.cube!r} in {self.cube!r}")
         ids[g.name] = cube.indexing.body_ids[local].to(dev, torch.long)
-      elif g.name.startswith(LINK_MASS_PREFIX):
+      elif g.family == "link_mass":
         body = g.name[len(LINK_MASS_PREFIX):]
         local, names = one(robot.find_bodies(f"^{body}$"), f"body {body!r} in {self.robot!r}")
         if names != [body]:
           raise ValueError(f"expected body {body!r}, matched {names}")
         ids[g.name] = robot.indexing.body_ids[local].to(dev, torch.long)
-      elif g.name == "pad_friction":
+      elif g.family == "pad_friction":
         local, names = one(robot.find_geoms(PAD_GEOMS, preserve_order=True), "pad geoms")
         if names != list(PAD_GEOMS):
           raise ValueError(f"pad geoms: expected {PAD_GEOMS}, matched {names}")
         ids[g.name] = robot.indexing.geom_ids[local].to(dev, torch.long)
-      elif g.name == "joint_damping_scale":
+      elif g.family == "joint_damping_scale":
         joints = (*ARM_JOINTS, *FINGER_JOINTS)
         local, names = one(robot.find_joints(joints, preserve_order=True), "robot joints")
         if names != list(joints):
           raise ValueError(f"joints: expected {joints}, matched {names}")
         ids[g.name] = robot.indexing.joint_v_adr[local].to(dev, torch.long)
-      elif g.name == "actuator_kp_scale":
+      elif g.family == "actuator_kp_scale":
         local, names = one(robot.find_actuators(ARM_JOINTS, preserve_order=True), "arm actuators")
         if names != list(ARM_JOINTS):
           raise ValueError(f"actuators: expected {ARM_JOINTS}, matched {names}")
@@ -136,12 +152,12 @@ class Fr3DynamicsAdapter:
 
     for g in self.params:
       i = ids[g.name]
-      if g.name == "cube_mass_scale" or g.name.startswith(LINK_MASS_PREFIX):
+      if g.family in ("cube_mass_scale", "link_mass", "payload_mass"):
         defaults[g.name + "/mass"] = sim.get_default_field("body_mass")[i].clone()
         defaults[g.name + "/inertia"] = sim.get_default_field("body_inertia")[i].clone()
-      elif g.name == "joint_damping_scale":
+      elif g.family == "joint_damping_scale":
         defaults[g.name] = sim.get_default_field("dof_damping")[i].clone()
-      elif g.name == "actuator_kp_scale":
+      elif g.family == "actuator_kp_scale":
         defaults[g.name + "/gain"] = sim.get_default_field("actuator_gainprm")[i, 0].clone()
         defaults[g.name + "/bias"] = sim.get_default_field("actuator_biasprm")[i, 1].clone()
     self._ids, self._defaults = ids, defaults
@@ -157,14 +173,17 @@ class Fr3DynamicsAdapter:
     w = env_ids[:, None]
     for d, g in enumerate(self.params):
       i, x = ids[g.name], xi[:, d : d + 1]
-      if g.name == "cube_mass_scale" or g.name.startswith(LINK_MASS_PREFIX):
+      if g.family in ("cube_mass_scale", "link_mass"):
         model.body_mass[w, i] = self._defaults[g.name + "/mass"] * x
         model.body_inertia[w, i] = self._defaults[g.name + "/inertia"] * x[:, :, None]
-      elif g.name == "pad_friction":
+      elif g.family == "payload_mass":
+        # Point mass at the body COM: mass grows, the inertia about the COM does not.
+        model.body_mass[w, i] = self._defaults[g.name + "/mass"] + x
+      elif g.family == "pad_friction":
         model.geom_friction[w, i, 0] = x.expand(-1, len(i))
-      elif g.name == "joint_damping_scale":
+      elif g.family == "joint_damping_scale":
         model.dof_damping[w, i] = self._defaults[g.name] * x
-      elif g.name == "actuator_kp_scale":
+      elif g.family == "actuator_kp_scale":
         model.actuator_gainprm[w, i, 0] = self._defaults[g.name + "/gain"] * x
         model.actuator_biasprm[w, i, 1] = self._defaults[g.name + "/bias"] * x
 
@@ -176,13 +195,15 @@ class Fr3DynamicsAdapter:
     cols = []
     for g in self.params:
       i = ids[g.name][0]
-      if g.name == "cube_mass_scale" or g.name.startswith(LINK_MASS_PREFIX):
+      if g.family in ("cube_mass_scale", "link_mass"):
         cols.append(model.body_mass[idx, i] / self._defaults[g.name + "/mass"][0])
-      elif g.name == "pad_friction":
+      elif g.family == "payload_mass":
+        cols.append(model.body_mass[idx, i] - self._defaults[g.name + "/mass"][0])
+      elif g.family == "pad_friction":
         cols.append(model.geom_friction[idx, i, 0])
-      elif g.name == "joint_damping_scale":
+      elif g.family == "joint_damping_scale":
         cols.append(model.dof_damping[idx, i] / self._defaults[g.name][0])
-      elif g.name == "actuator_kp_scale":
+      elif g.family == "actuator_kp_scale":
         cols.append(model.actuator_gainprm[idx, i, 0] / self._defaults[g.name + "/gain"][0])
     n = env.num_envs if env_ids is None else len(env_ids)
     return torch.stack([c.expand(n) for c in cols], -1)
@@ -197,4 +218,11 @@ class Fr3ReachAdapter(Fr3DynamicsAdapter):
   """Reach (no cube): joint damping and kp only."""
 
   def __init__(self, groups: tuple[str, ...] = ("joint_damping_scale", "actuator_kp_scale"), robot: str = "robot", cube: str = "cube"):
+    super().__init__(groups, robot, cube)
+
+
+class Fr3SafeReachAdapter(Fr3DynamicsAdapter):
+  """Safe reach: payload in the hand and softer arm position gains (both change tracking)."""
+
+  def __init__(self, groups: tuple[str, ...] = ("payload_mass", "arm_kp_scale_soft"), robot: str = "robot", cube: str = "cube"):
     super().__init__(groups, robot, cube)

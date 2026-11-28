@@ -47,6 +47,14 @@ class RsdrCfg:
   eval_seed_batch: int = 1
   eval_seed: int = 0
   eval_at_start: bool = True
+  # Phase 3 (safe). Sampler score J per episode (work order 7.3):
+  #   reward      J_r = mean max(raw reward, 0) * sampler_reward_scale (constraints ignored)
+  #   lagrangian  J_r - sum_k lambda_k * mean cost_k * sampler_reward_scale / (dt * ppo_reward_scale)
+  #               (the PPO-Lagrangian objective per step, in J_r units; lambda from the algorithm)
+  #   cost        1 - clip(sampler_cost_scale * sum_k mean cost_k, 0, 1) (safety under the worst xi)
+  sampler_score: Literal["reward", "lagrangian", "cost"] = "reward"
+  sampler_cost_scale: float = 1.0
+  eval_cost_limits: tuple[float, ...] = ()  # budgets for the over-budget rate in evaluation
 
 
 @dataclass

@@ -100,3 +100,15 @@ register_mjlab_task(
   rl_cfg=fr3_runner_cfg("rsdr_fr3_reach", "fr3_reach"),
   runner_cls=RsdrRunner,
 )
+
+# Phase 3: safe reach (keep-out zone + joint limits; payload and soft-gain DR).
+from rsdr_mjwarp.tasks.fr3_safe import fr3_safe_reach_env_cfg, fr3_safe_reach_runner_cfg  # noqa: E402
+
+for _suffix, _alg in (("", "lagrangian"), ("-CaT", "cat"), ("-PPO", "ppo")):
+  register_mjlab_task(
+    task_id=f"Rsdr-FR3-SafeReach{_suffix}",
+    env_cfg=fr3_safe_reach_env_cfg(),
+    play_env_cfg=fr3_safe_reach_env_cfg(play=True),
+    rl_cfg=fr3_safe_reach_runner_cfg(_alg),
+    runner_cls=RsdrRunner,
+  )

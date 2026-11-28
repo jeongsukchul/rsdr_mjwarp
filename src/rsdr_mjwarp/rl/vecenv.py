@@ -13,6 +13,11 @@ RSL-RL sees the same interface as before. The wrapper
                      the importance weights). After each update the not yet applied
                      queued xi are redrawn from the new state.
 ``end_iteration`` is called by RsdrRunner right after the PPO update.
+
+Safe tasks (``extras["cost"]`` present): the mean per-step cost of each env since its
+last reset is tracked too, and ``rsdr_cfg.sampler_score`` picks the sampler score
+(reward / lagrangian / cost, see RsdrCfg). ``lagrange_fn`` (set by RsdrRunner when the
+algorithm has multipliers) returns the current lambda [K].
 """
 
 from __future__ import annotations
@@ -45,6 +50,8 @@ class RsdrVecEnv:
     u.rsdr = self.state
     self.factor = raw_reward_factor(u)
     self.score = WindowScore(self.num_envs, self.device, cfg.sampler_reward_scale)
+    self._cost_total: torch.Tensor | None = None  # [num_envs, K] cost sum since reset
+    self.lagrange_fn = None
     self._all = torch.arange(self.num_envs, device=self.device)
     self.iteration = 0
     self.generation = 0
@@ -107,6 +114,10 @@ class RsdrVecEnv:
     for value in obs.values():
       self._nonfinite |= ~torch.isfinite(value).all()
     self.score.add(rew / self.factor)
+    if "cost" in extras:
+      if self._cost_total is None:
+        self._cost_total = torch.zeros_like(extras["cost"])
+      self._cost_total += extras["cost"]
     if per_episode:
       done_ids = dones.nonzero(as_tuple=False).flatten()
       if len(done_ids) > 0:
@@ -114,6 +125,31 @@ class RsdrVecEnv:
     return obs, rew * self.rsdr_cfg.ppo_reward_scale, dones, extras
 
   # RSDR.
+
+  def sampler_scores(self) -> torch.Tensor:
+    """Per-env sampler score J since the last reset (rsdr_cfg.sampler_score)."""
+    j_r = self.score.value()
+    kind = self.rsdr_cfg.sampler_score
+    if kind == "reward":
+      return j_r
+    if self._cost_total is None:
+      raise ValueError(f"sampler_score={kind!r} needs extras['cost'] from the env")
+    mean_cost = self._cost_total / self.score.count.clamp(min=1)[:, None]  # [N, K]
+    if kind == "cost":
+      return 1.0 - torch.clamp(self.rsdr_cfg.sampler_cost_scale * mean_cost.sum(-1), 0.0, 1.0)
+    if kind == "lagrangian":
+      lam = torch.zeros(mean_cost.shape[1], device=self.device) if self.lagrange_fn is None else self.lagrange_fn()
+      dt = float(self.unwrapped.step_dt) if self.unwrapped.cfg.scale_rewards_by_dt else 1.0
+      to_j = self.rsdr_cfg.sampler_reward_scale / (dt * self.rsdr_cfg.ppo_reward_scale)
+      return j_r - to_j * (mean_cost * lam.to(self.device)).sum(-1)
+    raise ValueError(f"unknown sampler_score {kind!r}")
+
+  def _reset_cost(self, env_ids: torch.Tensor | None = None) -> None:
+    if self._cost_total is not None:
+      if env_ids is None:
+        self._cost_total.zero_()
+      else:
+        self._cost_total[env_ids] = 0.0
 
   def _draw(self, n: int) -> tuple[torch.Tensor, torch.Tensor]:
     xi, aux = self.sampler.sample(n)
@@ -139,10 +175,11 @@ class RsdrVecEnv:
     current = done_ids[usable]
     if len(current) > 0:
       self._finished.append(
-        (xi_before[current], self.score.value()[current], self._aux[current], self._gen[current].clone())
+        (xi_before[current], self.sampler_scores()[current], self._aux[current], self._gen[current].clone())
       )
       self._num_finished += len(current)
     self.score.reset(done_ids)
+    self._reset_cost(done_ids)
     # The reset term has applied the pending xi of these envs; queue the next one.
     self._aux[done_ids] = self._pending_aux[done_ids]
     self._gen[done_ids] = self._pending_gen[done_ids]
@@ -154,13 +191,14 @@ class RsdrVecEnv:
       raise ValueError(f"non-finite reward or observation during RSDR iteration {self.iteration}")
     self.iteration += 1
     if self.rsdr_cfg.schedule == "per_iteration":
-      xi, scores, aux = self.state.active_xi.clone(), self.score.value(), self._aux.clone()
+      xi, scores, aux = self.state.active_xi.clone(), self.sampler_scores(), self._aux.clone()
       info = self.sampler.update(xi, scores, aux)
       info.update(_stats("rsdr/score", scores))
       new_xi, new_aux = self._draw(self.num_envs)
       self.state.apply_now(self.unwrapped, new_xi, self._all)
       self._aux[:] = new_aux
       self.score.reset()
+      self._reset_cost()
     else:
       info = {"rsdr/finished_current": float(self._num_finished)}
       if self._num_finished >= self.rsdr_cfg.per_episode_batch:
