@@ -74,6 +74,11 @@ class RsdrCfg:
   reward_dual_lr: float = 1e-3
   reward_dual_ema_decay: float = 0.9
   reward_violation_clip: float = 0.025
+  # cost_normalize (not in gym-f1): score and dual on C / budget, so cost_violation_clip is
+  # a relative band and the EMA sets beta proportionally instead of a constant +-clip step;
+  # beta in the RSDR sign (cost_beta_init < 0, log target beta * scale * (-C / budget)).
+  # Suggested with it: cost_violation_clip 0.5, cost_dual_lr 0.1.
+  cost_normalize: bool = False
   dual_lambda_min: float = 1e-3
   dual_lambda_max: float = 1e3
 

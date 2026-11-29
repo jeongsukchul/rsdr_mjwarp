@@ -103,17 +103,26 @@ class DualBetaGMMVI(RiskSensitiveGMMVI):
   gym-f1: sampler/<mode>_target_beta_used, sampler/<mode>_beta (next), sampler/<mode>_dual_lambda,
   sampler/<mode>_ema, sampler/<mode>_budget_violation, and for cost
   sampler/cost_effective_raw_beta_used = beta * score_scale.
+
+  normalize=True (cost mode, not in gym-f1): the score and the dual run on C~ = C / budget
+  (1 = at budget), so the violation EMA(C~) - 1 is relative and violation_clip is a relative
+  band (e.g. 0.5: proportional while the EMA is within +-50% of the budget). beta follows the
+  RSDR sign convention: beta = -1/lambda < 0 on J = -C~, i.e. log target = beta * score_scale
+  * J = |beta| * score_scale * C~ (the same high-cost search). Logged betas are then negative;
+  sampler/cost_effective_raw_beta_used = beta * score_scale / budget (per raw cost unit).
   """
 
   def __init__(
     self, domain: BoxDomain, cfg: GMMVIConfig | None = None, seed: int = 0, *, mode: str = "cost",
     initial_beta: float = 1.0, budget: float = 0.0, score_scale: float = 20.0, dual_lr: float = 0.05,
     dual_update: str = "log", ema_decay: float = 0.5, violation_clip: float | None = 0.05,
-    lambda_min: float = 1e-3, lambda_max: float = 1e3,
+    lambda_min: float = 1e-3, lambda_max: float = 1e3, normalize: bool = False,
   ):
     if mode not in ("cost", "reward"):
       raise ValueError(f"mode must be 'cost' or 'reward', got {mode!r}")
-    if (mode == "cost") != (initial_beta > 0):
+    if normalize and (mode != "cost" or budget <= 0):
+      raise ValueError("normalize needs mode='cost' and a positive budget")
+    if (mode == "cost" and not normalize) != (initial_beta > 0):
       raise ValueError(f"{mode} sampler needs beta {'> 0' if mode == 'cost' else '< 0'}, got {initial_beta}")
     if dual_update not in ("linear", "log"):
       raise ValueError("dual_update must be 'linear' or 'log'")
@@ -123,20 +132,25 @@ class DualBetaGMMVI(RiskSensitiveGMMVI):
     self.mode, self.budget, self.score_scale = mode, budget, score_scale
     self.dual_lr, self.dual_update, self.ema_decay, self.violation_clip = dual_lr, dual_update, ema_decay, violation_clip
     self.lambda_min, self.lambda_max = lambda_min, lambda_max
+    self.normalize = normalize
+    # Normalized: score and dual in budget units (budget -> 1).
+    self.norm = budget if normalize else 1.0
     self.dual = abs(1.0 / initial_beta)
-    self.ema = budget
+    self.ema = budget / self.norm
 
   def _beta(self, dual: float) -> float:
-    return 1.0 / dual if self.mode == "cost" else -1.0 / dual
+    return 1.0 / dual if self.mode == "cost" and not self.normalize else -1.0 / dual
 
   def update(self, xi: torch.Tensor, scores: torch.Tensor, aux: Any, gen_index=None, snapshots=None) -> dict[str, float]:
-    scores = scores.to(self.gmmvi.device, self.gmmvi.dtype)
+    scores = scores.to(self.gmmvi.device, self.gmmvi.dtype) / self.norm
     beta_used = self._beta(self.dual)
     scale = self.score_scale if self.mode == "cost" else 1.0
-    info = self.gmmvi.update(xi, beta_used * scale * scores, aux, gen_index=gen_index, snapshots=snapshots)
+    # Normalized: beta < 0 on J = -C~ (same target as +|beta| on C~).
+    target = beta_used * scale * (-scores if self.normalize else scores)
+    info = self.gmmvi.update(xi, target, aux, gen_index=gen_index, snapshots=snapshots)
     value = float(scores.mean()) if self.mode == "cost" else info["gmm/kl_to_uniform"]
     self.ema = self.ema_decay * self.ema + (1.0 - self.ema_decay) * value
-    violation = self.ema - self.budget
+    violation = self.ema - self.budget / self.norm
     if self.violation_clip is not None:
       violation = min(max(violation, -self.violation_clip), self.violation_clip)
     # Cost: their learning rate is -cost_dual_lr (violation lowers lambda = raises beta).
@@ -157,11 +171,11 @@ class DualBetaGMMVI(RiskSensitiveGMMVI):
       f"sampler/{m}_beta_relative_change": old / new - 1.0,
       f"sampler/{m}_ema": self.ema,
       f"sampler/{m}_value": value,
-      f"sampler/{m}_budget": self.budget,
+      f"sampler/{m}_budget": self.budget / self.norm,
       f"sampler/{m}_budget_violation": violation,
     })
     if m == "cost":
-      info["sampler/cost_effective_raw_beta_used"] = beta_used * scale
+      info["sampler/cost_effective_raw_beta_used"] = beta_used * scale / self.norm
     return info
 
   def state_dict(self) -> dict:

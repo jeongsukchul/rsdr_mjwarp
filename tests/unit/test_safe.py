@@ -95,3 +95,41 @@ def test_dual_beta_gmmvi_matches_gym_f1_rules():
   info = r.update(xi, torch.rand(256), aux)
   assert info["sampler/reward_value"] > 0.1  # the initial GMM is narrow
   assert math.isclose(r.dual, 0.05 + 1e-3 * 0.025, rel_tol=1e-6) and r.beta < 0 and abs(r.beta) < 20.0
+
+
+def test_dual_beta_gmmvi_normalized_cost():
+  import math
+
+  import torch
+
+  from rsdr_mjwarp.domain import BoxDomain
+  from rsdr_mjwarp.samplers.base import DualBetaGMMVI
+
+  dom = BoxDomain(names=("a", "b"), low=(0.0, 0.0), high=(1.0, 1.0), nominal=(0.5, 0.5))
+  # Same log target as the raw sampler with beta 1 on C: beta -2 on J = -C / 2.
+  raw = DualBetaGMMVI(dom, seed=0, mode="cost", initial_beta=1.0, budget=2.0, score_scale=1.0)
+  nrm = DualBetaGMMVI(dom, seed=0, mode="cost", initial_beta=-2.0, budget=2.0, score_scale=1.0, normalize=True,
+                      dual_lr=0.1, violation_clip=0.5)
+  xi, aux = raw.sample(256)
+  xi2, aux2 = nrm.sample(256)
+  assert torch.equal(xi, xi2)
+  i_raw = raw.update(xi, 4 * xi[:, 0], aux)
+  info = nrm.update(xi2, 4 * xi2[:, 0], aux2)
+  assert torch.allclose(raw.sample(512)[0], nrm.sample(512)[0])
+  assert info["sampler/cost_target_beta_used"] == -2.0
+  assert math.isclose(info["sampler/cost_effective_raw_beta_used"], -i_raw["sampler/cost_effective_raw_beta_used"])
+  # Relative violation, inside the clip band: C = 3, budget 2 -> value 1.5, ema 1.25,
+  # violation 0.25 -> |beta| grows by exp(0.1 * 0.25).
+  u = DualBetaGMMVI(dom, seed=0, mode="cost", initial_beta=-2.0, budget=2.0, normalize=True, dual_lr=0.1,
+                    violation_clip=0.5)
+  xi, aux = u.sample(256)
+  info = u.update(xi, torch.full((256,), 3.0), aux)
+  assert math.isclose(info["sampler/cost_value"], 1.5, rel_tol=1e-6) and info["sampler/cost_budget"] == 1.0
+  assert math.isclose(info["sampler/cost_budget_violation"], 0.25, rel_tol=1e-6)
+  assert math.isclose(u.beta, -2.0 * math.exp(0.025), rel_tol=1e-6)
+  # Well under budget: clipped at -0.5, |beta| shrinks by exp(-0.05).
+  xi, aux = u.sample(256)
+  u.update(xi, torch.zeros(256), aux)  # ema 0.625 -> violation -0.375
+  xi, aux = u.sample(256)
+  info = u.update(xi, torch.zeros(256), aux)  # ema 0.3125 -> clip -0.5
+  assert info["sampler/cost_budget_violation"] == -0.5
