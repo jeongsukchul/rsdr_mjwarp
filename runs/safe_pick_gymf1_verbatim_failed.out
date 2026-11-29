@@ -1,0 +1,10 @@
+MPS daemon already running (pipe /tmp/rsdr-mps-sonic/pipe)
+=== 2026-11-29T21:07:00+09:00 task=Rsdr-FR3-SafePickCube method=udr seed=0 --agent.algorithm.cost-adv-normalization standard --agent.algorithm.cost-adv-std-floor 0.001 --agent.algorithm.lagrangian-objective-normalization False --agent.algorithm.lagrangian-cost-ema-decay 0.5 --agent.algorithm.lagrangian-lr 0.1 --agent.algorithm.lagrangian-init 2.0 --agent.algorithm.lagrangian-min-episodes 384 --agent.algorithm.cost-gamma 0.9999 --agent.algorithm.cost-bootstrap-time-outs False
+=== 2026-11-29T21:08:00+09:00 task=Rsdr-FR3-SafePickCube method=udr seed=0 --agent.algorithm.cost-adv-normalization standard --agent.algorithm.cost-adv-std-floor 0.001 --agent.algorithm.lagrangian-objective-normalization False --agent.algorithm.lagrangian-cost-ema-decay 0.5 --agent.algorithm.lagrangian-lr 0.1 --agent.algorithm.lagrangian-init 2.0 --agent.algorithm.lagrangian-min-episodes 384 --agent.algorithm.cost-gamma 0.9999 --agent.algorithm.cost-bootstrap-time-outs False --agent.algorithm.lagrangian-xi True
+=== 2026-11-29T21:10:00+09:00 task=Rsdr-FR3-SafePickCube method=rsdrcost seed=0 --agent.algorithm.cost-adv-normalization standard --agent.algorithm.cost-adv-std-floor 0.001 --agent.algorithm.lagrangian-objective-normalization False --agent.algorithm.lagrangian-cost-ema-decay 0.5 --agent.algorithm.lagrangian-lr 0.1 --agent.algorithm.lagrangian-init 2.0 --agent.algorithm.lagrangian-min-episodes 384 --agent.algorithm.cost-gamma 0.9999 --agent.algorithm.cost-bootstrap-time-outs False --agent.rsdr.sampler-score cost_rate --agent.rsdr.cost-normalize True --agent.rsdr.cost-beta-init -6 --agent.rsdr.cost-dual-lr 0.1 --agent.rsdr.cost-violation-clip 0.5
+Terminated
+=== done method=udr seed=0 wall_s=2621 exit=143
+Terminated
+=== done method=rsdrcost seed=0 wall_s=2501 exit=143
+Terminated
+=== done method=udr seed=0 wall_s=2681 exit=143

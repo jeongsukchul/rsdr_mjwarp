@@ -33,6 +33,7 @@ class SafePpoAlgorithmCfg(RslRlPpoAlgorithmCfg):
   lagrangian_objective_normalization: bool = True  # divide by 1 + sum lambda
   lagrangian_cost_ema_decay: float = 0.0
   lagrangian_min_episodes: int = 1
+  lagrangian_violation_clip: float | None = None  # |J_c - d| per lambda step (cost units)
   cost_bootstrap_time_outs: bool = True
   # xi-wise multiplier lambda_k(xi) (one constraint per xi), regressed with lr lagrangian_lr.
   lagrangian_xi: bool = False

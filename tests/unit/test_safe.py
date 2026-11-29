@@ -159,6 +159,7 @@ def test_xi_multiplier_dual_step_separates_xi():
   alg.cost_names = ("drop",)
   alg.cost_limits = torch.tensor([5.0])
   alg.lagrangian_lr = 0.1
+  alg.lagrangian_violation_clip = None
   alg.lagrangian_xi_fit_steps = 200
   alg.xi_multiplier = XiMultiplier(1, 1, (32, 32), init=1.0, lambda_max=100.0)
   alg.xi_optimizer = torch.optim.Adam(alg.xi_multiplier.parameters(), lr=1e-2)

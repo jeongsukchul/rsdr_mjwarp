@@ -29,6 +29,9 @@ PPOLagrangian  PPO-Lagrangian with K constraints: a cost critic V_c(o_critic) wi
                steps on an EMA of J_c, initialised at the budget), lagrangian_min_episodes
                (finished episodes pooled until at least this many), cost_bootstrap_time_outs
                =False (the budget ends at the time limit: no cost bootstrap on time-outs).
+               lagrangian_violation_clip bounds J_c - d per lambda step (gym-f1's cost is
+               one 0/1 collision per episode, so there |J_c - d| <= 1; here costs count
+               violating steps, up to ~100 for the untrained policy's table pressing).
 
                xi-wise multiplier (lagrangian_xi=True): one constraint per xi,
                J_c,k(pi; xi) <= d_k for every xi, with a multiplier function lambda_k(xi) =
@@ -87,6 +90,7 @@ class CostPPO(PPO):
     lagrangian_objective_normalization: bool = True,
     lagrangian_cost_ema_decay: float = 0.0,
     lagrangian_min_episodes: int = 1,
+    lagrangian_violation_clip: float | None = None,
     cost_bootstrap_time_outs: bool = True,
     lagrangian_xi: bool = False,
     lagrangian_xi_hidden: tuple[int, ...] | list[int] = (64, 64),
@@ -113,6 +117,7 @@ class CostPPO(PPO):
       raise ValueError("lagrangian_cost_ema_decay must be in [0, 1)")
     self.lagrangian_cost_ema_decay = lagrangian_cost_ema_decay
     self.lagrangian_min_episodes = max(1, int(lagrangian_min_episodes))
+    self.lagrangian_violation_clip = lagrangian_violation_clip
     self.cost_bootstrap_time_outs = cost_bootstrap_time_outs
     self.lagrangian_xi = lagrangian_xi
     self.lagrangian_xi_hidden = tuple(lagrangian_xi_hidden)
@@ -304,6 +309,11 @@ class PPOLagrangian(CostPPO):
       t_out = extras["time_outs"].to(self.device).float().view(-1, 1)
       self.costs[step] += self.cost_gamma * self.cost_values[step] * t_out
 
+  def _violation(self, cost: torch.Tensor) -> torch.Tensor:
+    v = cost - self.cost_limits
+    c = self.lagrangian_violation_clip
+    return v if c is None else v.clamp(-c, c)
+
   def _lambda_per_sample(self) -> torch.Tensor:
     """lambda for every transition: [K] (scalar multiplier) or [T, N, K] (xi-wise)."""
     if self.xi_multiplier is None:
@@ -362,7 +372,7 @@ class PPOLagrangian(CostPPO):
     self._finished_eps.clear()
     net = self.xi_multiplier
     with torch.no_grad():
-      target = (net(xi) + self.lagrangian_lr * (c - self.cost_limits)).clamp(0.0, net.lambda_max)
+      target = (net(xi) + self.lagrangian_lr * self._violation(c)).clamp(0.0, net.lambda_max)
     for _ in range(self.lagrangian_xi_fit_steps):
       loss = (net.raw(xi) - target).pow(2).mean()
       self.xi_optimizer.zero_grad()
@@ -388,7 +398,7 @@ class PPOLagrangian(CostPPO):
         d = self.lagrangian_cost_ema_decay
         self.cost_ema = d * self.cost_ema + (1.0 - d) * finished
         self.lagrange = torch.clamp(
-          self.lagrange + self.lagrangian_lr * (self.cost_ema - self.cost_limits), 0.0, self.lagrangian_max
+          self.lagrange + self.lagrangian_lr * self._violation(self.cost_ema), 0.0, self.lagrangian_max
         )
     losses["cost_value"] = cost_value_loss
     for k, name in enumerate(self.cost_names):
