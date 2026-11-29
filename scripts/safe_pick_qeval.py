@@ -7,16 +7,17 @@ def load(c):
   for f in sorted(glob.glob(f'{R}/{c}/*/*_s*/eval/eval_2000.npz')):
     z=np.load(f); d={k:z[k] for k in z.files}; d['seed']=re.findall(r'_s(\d+)/',f)[0]; d['grid0']=d['grid']; out.append(d)
   return out
-cfgs=['lag_udr','lag_udr_b3.5','lag_udr_b2.5','lag_rsdr_costscore','lag_rsdr_dualcost']
+RS=['lag_rsdr_costscore','lag_rsdr_dualcost','lag_rsdr_dualcost_norm','lag_rsdr_dualcost_rate']
+cfgs=['lag_udr','lag_udr_b3.5','lag_udr_b2.5',*RS]
 D={c:load(c) for c in cfgs}
 g=D['lag_udr'][0]['grid']
 assert all(np.allclose(r['grid'],g) for c in cfgs for r in D[c])
 qs=[]
-for c in ('lag_rsdr_costscore','lag_rsdr_dualcost'):
+for c in RS:
   for r in D[c]:
     lq=r['sampler_log_density'].astype(np.float64); w=np.exp(lq-lq.max()); w/=w.sum()
     qs.append((f'{c[9:]}_s{r["seed"]}', w, 1/(w**2).sum()))
-print('q ESS (of 128):', {n: round(e,1) for n,_,e in qs})
+print('q ESS (of 1024):', {n: round(e,1) for n,_,e in qs})
 def drop(r): return r['costs'][:,:,0].mean(0)   # per-xi seed mean, cost 0 = drop
 def ret(r): return r['returns'].mean(0)
 def succ(r): return r['success'].mean(0)
@@ -36,7 +37,7 @@ for n,w,e in qs:
 u=np.mean([drop(r) for r in D['lag_udr']],0)
 print('\nUnder each RSDR run\'s own final q: UDR-sweep line (9 runs) for return/success vs E_q[drop]; residual of that RSDR policy')
 U=[r for c in ('lag_udr','lag_udr_b3.5','lag_udr_b2.5') for r in D[c]]
-own={f'{c[9:]}_s{r["seed"]}':r for c in ('lag_rsdr_costscore','lag_rsdr_dualcost') for r in D[c]}
+own={f'{c[9:]}_s{r["seed"]}':r for c in RS for r in D[c]}
 for n,w,e in qs:
   r=own[n]
   for f,lab in ((ret,'return'),(succ,'success')):
