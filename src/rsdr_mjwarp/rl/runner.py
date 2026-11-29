@@ -22,9 +22,9 @@ from rsdr_mjwarp.samplers.base import DualBetaGMMVI, NominalSampler, RiskSensiti
 from rsdr_mjwarp.samplers.gmmvi.sampler import GMMVIConfig
 
 
-def make_sampler(cfg: RsdrCfg, domain):
-  if (cfg.sampler == "gmmvi_cost") != (cfg.sampler_score == "cost_raw"):
-    raise ValueError("sampler='gmmvi_cost' and sampler_score='cost_raw' go together")
+def make_sampler(cfg: RsdrCfg, domain, episode_length: int | None = None):
+  if (cfg.sampler == "gmmvi_cost") != (cfg.sampler_score in ("cost_raw", "cost_rate")):
+    raise ValueError("sampler='gmmvi_cost' goes with sampler_score='cost_raw' or 'cost_rate'")
   if cfg.sampler in ("gmmvi", "gmmvi_cost", "gmmvi_kl"):
     gcfg = GMMVIConfig(
       num_components=cfg.gmmvi_num_components,
@@ -34,6 +34,10 @@ def make_sampler(cfg: RsdrCfg, domain):
     )
     if cfg.sampler == "gmmvi_cost":
       budget = sum(cfg.eval_cost_limits) if cfg.cost_beta_budget is None else cfg.cost_beta_budget
+      if cfg.sampler_score == "cost_rate" and cfg.cost_beta_budget is None:
+        if not episode_length:
+          raise ValueError("sampler_score='cost_rate' needs the max episode length for the budget")
+        budget = budget / episode_length  # per-episode budget -> per-step rate
       return DualBetaGMMVI(
         domain, gcfg, seed=cfg.sampler_seed, mode="cost", initial_beta=cfg.cost_beta_init, budget=budget,
         score_scale=cfg.cost_score_scale, dual_lr=cfg.cost_dual_lr, dual_update=cfg.cost_dual_update,
@@ -64,7 +68,7 @@ class RsdrRunner(MjlabOnPolicyRunner):
   def __init__(self, env, train_cfg: dict, log_dir: str | None = None, device: str = "cpu", **kwargs):
     self.rsdr_cfg = _rsdr_cfg(train_cfg)
     adapter = ADAPTERS[self.rsdr_cfg.adapter]()
-    sampler = make_sampler(self.rsdr_cfg, adapter.domain)
+    sampler = make_sampler(self.rsdr_cfg, adapter.domain, getattr(env.unwrapped, "max_episode_length", None))
     rsdr_env = RsdrVecEnv(env, self.rsdr_cfg, sampler, adapter)
     super().__init__(rsdr_env, train_cfg, log_dir, device, **kwargs)
     self.rsdr_env = rsdr_env

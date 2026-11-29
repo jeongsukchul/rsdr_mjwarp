@@ -54,7 +54,10 @@ class RsdrCfg:
   #               (the PPO-Lagrangian objective per step, in J_r units; lambda from the algorithm)
   #   cost        1 - clip(sampler_cost_scale * sum_k mean cost_k, 0, 1) (safety under the worst xi)
   #   cost_raw    sum_k episode cost_k (raw PPO-Lag units; for sampler="gmmvi_cost")
-  sampler_score: Literal["reward", "lagrangian", "cost", "cost_raw"] = "reward"
+  #   cost_rate   sum_k raw episode cost_k / that trajectory's length in steps (for
+  #               sampler="gmmvi_cost"; early-terminated episodes are not counted as safer;
+  #               the dual budget becomes sum(eval_cost_limits) / max episode length)
+  sampler_score: Literal["reward", "lagrangian", "cost", "cost_raw", "cost_rate"] = "reward"
   sampler_cost_scale: float = 1.0
   eval_cost_limits: tuple[float, ...] = ()  # budgets for the over-budget rate in evaluation
   # Dual-beta GMMVI (samplers.base.DualBetaGMMVI, port of gym-f1's RewardCostGMMVISampler;

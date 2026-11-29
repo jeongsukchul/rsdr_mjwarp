@@ -133,3 +133,18 @@ def test_dual_beta_gmmvi_normalized_cost():
   xi, aux = u.sample(256)
   info = u.update(xi, torch.zeros(256), aux)  # ema 0.3125 -> clip -0.5
   assert info["sampler/cost_budget_violation"] == -0.5
+
+
+def test_cost_rate_budget_is_per_step():
+  from rsdr_mjwarp.domain import BoxDomain
+  from rsdr_mjwarp.rl.config import RsdrCfg
+  from rsdr_mjwarp.rl.runner import make_sampler
+
+  dom = BoxDomain(names=("a",), low=(0.0,), high=(1.0,), nominal=(0.5,))
+  cfg = RsdrCfg(sampler="gmmvi_cost", sampler_score="cost_rate", eval_cost_limits=(5.0, 1.0), cost_normalize=True,
+                cost_beta_init=-6.0, gmmvi_device="cpu")
+  s = make_sampler(cfg, dom, episode_length=300)
+  assert abs(s.budget - 6.0 / 300) < 1e-12 and abs(s.ema - 1.0) < 1e-12
+  import pytest
+  with pytest.raises(ValueError):
+    make_sampler(cfg, dom)
