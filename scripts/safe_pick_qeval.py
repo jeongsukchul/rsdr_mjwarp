@@ -7,9 +7,11 @@ def load(c):
   for f in sorted(glob.glob(f'{R}/{c}/*/*_s*/eval/eval_2000.npz')):
     z=np.load(f); d={k:z[k] for k in z.files}; d['seed']=re.findall(r'_s(\d+)/',f)[0]; d['grid0']=d['grid']; out.append(d)
   return out
-RS=['lag_rsdr_costscore','lag_rsdr_dualcost','lag_rsdr_dualcost_norm','lag_rsdr_dualcost_rate']
-cfgs=['lag_udr','lag_udr_b3.5','lag_udr_b2.5',*RS]
+RS=['lag_rsdr_costscore','lag_rsdr_dualcost','lag_rsdr_dualcost_norm','lag_rsdr_dualcost_rate',
+    'lag_rsdr_dualcost_rate_late','lag_rsdr_dualcost_rate_g','lag_rsdr_dualcost_rate_xi','lag_rsdr_dualcost_rate_g_late']
+cfgs=['lag_udr','lag_udr_b3.5','lag_udr_b2.5','lag_udr_g','lag_udr_xi',*RS]
 D={c:load(c) for c in cfgs}
+RS=[c for c in RS if D[c]]; cfgs=[c for c in cfgs if D[c]]
 g=D['lag_udr'][0]['grid']
 assert all(np.allclose(r['grid'],g) for c in cfgs for r in D[c])
 qs=[]
