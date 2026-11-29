@@ -18,11 +18,22 @@ from mjlab.rl import MjlabOnPolicyRunner
 from rsdr_mjwarp.attach.adapters import ADAPTERS
 from rsdr_mjwarp.rl.config import RsdrCfg
 from rsdr_mjwarp.rl.vecenv import RsdrVecEnv
-from rsdr_mjwarp.samplers.base import DualBetaGMMVI, NominalSampler, RiskSensitiveGMMVI, UniformSampler
+from rsdr_mjwarp.samplers.base import DelayedSampler, DualBetaGMMVI, NominalSampler, RiskSensitiveGMMVI, UniformSampler
 from rsdr_mjwarp.samplers.gmmvi.sampler import GMMVIConfig
 
 
 def make_sampler(cfg: RsdrCfg, domain, episode_length: int | None = None):
+  sampler = _make_sampler(cfg, domain, episode_length)
+  if cfg.sampler_start_iteration > 0 or cfg.sampler_start_success is not None:
+    if cfg.sampler in ("uniform", "nominal"):
+      raise ValueError("a delayed sampler start needs an adaptive sampler")
+    low, high, _ = domain.tensors("cpu")
+    log_volume = float(torch.log(high - low).sum())
+    sampler = DelayedSampler(sampler, UniformSampler(domain, seed=cfg.sampler_seed + 7919), log_volume)
+  return sampler
+
+
+def _make_sampler(cfg: RsdrCfg, domain, episode_length: int | None = None):
   if (cfg.sampler == "gmmvi_cost") != (cfg.sampler_score in ("cost_raw", "cost_rate")):
     raise ValueError("sampler='gmmvi_cost' goes with sampler_score='cost_raw' or 'cost_rate'")
   if cfg.sampler in ("gmmvi", "gmmvi_cost", "gmmvi_kl"):
@@ -67,6 +78,9 @@ def _rsdr_cfg(train_cfg: dict) -> RsdrCfg:
 class RsdrRunner(MjlabOnPolicyRunner):
   def __init__(self, env, train_cfg: dict, log_dir: str | None = None, device: str = "cpu", **kwargs):
     self.rsdr_cfg = _rsdr_cfg(train_cfg)
+    c = self.rsdr_cfg
+    if c.sampler_start_success is not None and (c.eval_interval <= 0 or not c.eval_success_command):
+      raise ValueError("sampler_start_success needs eval_interval > 0 and eval_success_command")
     adapter = ADAPTERS[self.rsdr_cfg.adapter]()
     sampler = make_sampler(self.rsdr_cfg, adapter.domain, getattr(env.unwrapped, "max_episode_length", None))
     rsdr_env = RsdrVecEnv(env, self.rsdr_cfg, sampler, adapter)
@@ -83,12 +97,27 @@ class RsdrRunner(MjlabOnPolicyRunner):
       it = self.rsdr_env.iteration
       if self.rsdr_cfg.eval_interval > 0 and it % self.rsdr_cfg.eval_interval == 0:
         stats.update({f"eval/{k}": v for k, v in self.evaluate(tag=str(it)).items()})
+      if isinstance(self.rsdr_env.sampler, DelayedSampler):
+        self._maybe_start_sampler(stats)
+        stats["rsdr/sampler_active"] = float(self.rsdr_env.sampler.active)
       self._log_rsdr(stats)
       return losses
 
     self.alg.update = update_with_sampler
     if hasattr(self.alg, "lagrange"):  # PPO-Lagrangian: lambda for the "lagrangian" sampler score
       self.rsdr_env.lagrange_fn = lambda: self.alg.lagrange
+
+  def _maybe_start_sampler(self, stats: dict[str, float]) -> None:
+    """Delayed start: switch from uniform DR to the sampler once its conditions hold."""
+    c, sampler = self.rsdr_cfg, self.rsdr_env.sampler
+    if sampler.active or self.rsdr_env.iteration < c.sampler_start_iteration:
+      return
+    if c.sampler_start_success is not None:
+      success = stats.get("eval/success_mean")
+      if success is None or success < c.sampler_start_success:
+        return
+    self.rsdr_env.activate_sampler()
+    print(f"[RSDR] sampler started at iteration {self.rsdr_env.iteration}")
 
   def _log_rsdr(self, stats: dict[str, float]) -> None:
     """Hand RSDR scalars to RSL-RL's logger as one episode-info entry of this iteration.

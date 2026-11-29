@@ -84,6 +84,12 @@ class RsdrCfg:
   cost_normalize: bool = False
   dual_lambda_min: float = 1e-3
   dual_lambda_max: float = 1e3
+  # Delayed start (not in the reference): uniform DR until both hold, then `sampler`
+  # (episodes drawn uniformly never enter its updates; GMM and dual start from their
+  # initial values). sampler_start_success: the first grid evaluation whose success_mean
+  # reaches it (needs eval_interval > 0 and eval_success_command). Defaults: no delay.
+  sampler_start_iteration: int = 0
+  sampler_start_success: float | None = None
 
 
 @dataclass

@@ -189,6 +189,24 @@ class RsdrVecEnv:
     self._gen[done_ids] = self._pending_gen[done_ids]
     self._queue(done_ids)
 
+  def activate_sampler(self) -> None:
+    """Start a DelayedSampler's inner sampler (between end_iteration and the next rollout).
+
+    per_iteration: nothing has been collected with the current xi yet, so redraw it now.
+    per_episode: episodes running or queued were drawn uniformly; moving the generation
+    past per_episode_max_lag keeps them out of the inner sampler's updates.
+    """
+    self.sampler.activate()
+    if self.rsdr_cfg.schedule == "per_iteration":
+      xi, aux = self._draw(self.num_envs)
+      self.state.apply_now(self.unwrapped, xi, self._all)
+      self._aux[:] = aux
+      return
+    self.generation += self.rsdr_cfg.per_episode_max_lag + 1
+    self._snapshot()
+    self._finished, self._num_finished = [], 0
+    self._queue(self._all)
+
   def end_iteration(self) -> dict[str, float]:
     """Sampler update after the PPO update; returns scalars for the RSL-RL log."""
     if bool(self._nonfinite):

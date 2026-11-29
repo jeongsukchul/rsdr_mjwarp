@@ -184,3 +184,48 @@ class DualBetaGMMVI(RiskSensitiveGMMVI):
   def load_state_dict(self, sd: dict) -> None:
     super().load_state_dict(sd)
     self.dual, self.ema = sd["dual"], sd["ema"]
+
+
+class DelayedSampler:
+  """Uniform DR until ``activate()``, then ``inner`` (e.g. the cost GMMVI once the policy
+  grasps: before that the cost is exploration noise, not a property of xi).
+
+  Before activation updates are no-ops, so the inner GMM and its dual stay at their
+  initial values. The caller (RsdrVecEnv.activate_sampler) keeps episodes drawn
+  uniformly out of the inner sampler's updates.
+  """
+
+  def __init__(self, inner, uniform: UniformSampler, box_log_volume: float):
+    self.inner, self.uniform = inner, uniform
+    self.active = False
+    self._log_volume = box_log_volume
+
+  def activate(self) -> None:
+    self.active = True
+
+  def sample(self, n: int) -> tuple[torch.Tensor, Any]:
+    return self.inner.sample(n) if self.active else self.uniform.sample(n)
+
+  def update(self, xi: torch.Tensor, scores: torch.Tensor, aux: Any, **kwargs) -> dict[str, float]:
+    return self.inner.update(xi, scores, aux, **kwargs) if self.active else {}
+
+  def snapshot(self):
+    return self.inner.snapshot()
+
+  def log_density(self, xi: torch.Tensor) -> torch.Tensor:
+    if self.active:
+      return self.inner.log_density(xi)
+    return torch.full((xi.shape[0],), -self._log_volume, dtype=torch.float32, device=xi.device)
+
+  def __getattr__(self, name: str):  # beta, dual, ... of the inner sampler
+    if name in ("inner", "uniform", "active", "_log_volume"):
+      raise AttributeError(name)
+    return getattr(self.inner, name)
+
+  def state_dict(self) -> dict:
+    return {"active": self.active, "inner": self.inner.state_dict(), "uniform": self.uniform.state_dict()}
+
+  def load_state_dict(self, sd: dict) -> None:
+    self.active = sd["active"]
+    self.inner.load_state_dict(sd["inner"])
+    self.uniform.load_state_dict(sd["uniform"])

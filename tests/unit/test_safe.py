@@ -174,3 +174,50 @@ def test_xi_multiplier_dual_step_separates_xi():
   assert lam[0] < 0.05  # slack side: 1 - 30 * 0.1 * 3 < 0 -> projected to 0
   assert 8.0 < lam[1] < 11.0  # violated side: 1 + 30 * 0.1 * 3 = 10
   assert 0.4 < out["lambda_xi_above_0.1/drop"] < 0.6
+
+
+def test_delayed_sampler_starts_uniform_then_inner():
+  from rsdr_mjwarp.domain import BoxDomain
+  from rsdr_mjwarp.rl.config import RsdrCfg
+  from rsdr_mjwarp.rl.runner import make_sampler
+  from rsdr_mjwarp.rl.vecenv import RsdrVecEnv
+  from rsdr_mjwarp.samplers.base import DelayedSampler
+
+  dom = BoxDomain(names=("a", "b"), low=(0.0, 0.0), high=(2.0, 1.0), nominal=(0.5, 0.5))
+  cfg = RsdrCfg(sampler="gmmvi_cost", sampler_score="cost_rate", eval_cost_limits=(5.0, 1.0), cost_normalize=True,
+                cost_beta_init=-6.0, gmmvi_device="cpu", sampler_start_iteration=10,
+                schedule="per_episode", per_episode_max_lag=1)
+  s = make_sampler(cfg, dom, episode_length=300)
+  assert isinstance(s, DelayedSampler) and not s.active
+  gmm0 = [t.clone() for t in s.inner.snapshot()]
+  xi, aux = s.sample(64)
+  assert aux is None and (xi[:, 0] <= 2.0).all()
+  assert s.update(xi, torch.rand(64), aux) == {} and s.dual == s.inner.dual  # no-op, attributes delegated
+  assert torch.allclose(s.log_density(xi), torch.full((64,), -float(np.log(2.0))))
+  assert all(torch.equal(a, b) for a, b in zip(gmm0, s.inner.snapshot()))
+
+  # Activation inside RsdrVecEnv (per_episode): earlier generations become unusable.
+  env = RsdrVecEnv.__new__(RsdrVecEnv)
+  env.rsdr_cfg, env.sampler, env.num_envs, env.device = cfg, s, 8, "cpu"
+  env.generation, env._snapshots = 3, {}
+  env._finished, env._num_finished = [("stale",)], 5
+  env._pending_aux = torch.full((8,), -1, dtype=torch.long)
+  env._pending_gen = torch.zeros(8, dtype=torch.long)
+  env._all = torch.arange(8)
+  pending = {}
+
+  class _State:
+    def set_pending(self, xi, ids):
+      pending["xi"] = xi
+
+  env.state = _State()
+  env.activate_sampler()
+  assert s.active and env.generation == 5 and env._finished == [] and env._num_finished == 0
+  assert set(env._snapshots) == {5} and (env._pending_gen == 5).all()
+  assert (env._pending_aux >= 0).all()  # drawn from the GMM (component ids)
+  # An episode started before activation (gen <= 3) fails `gen >= generation - max_lag`.
+  assert 3 < env.generation - cfg.per_episode_max_lag
+  sd = s.state_dict()
+  s2 = make_sampler(cfg, dom, episode_length=300)
+  s2.load_state_dict(sd)
+  assert s2.active
