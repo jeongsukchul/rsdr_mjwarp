@@ -148,3 +148,28 @@ def test_cost_rate_budget_is_per_step():
   import pytest
   with pytest.raises(ValueError):
     make_sampler(cfg, dom)
+
+
+def test_xi_multiplier_dual_step_separates_xi():
+  """Functional dual step: lambda(xi) grows where E[C | xi] > d and goes to 0 elsewhere."""
+  from rsdr_mjwarp.safe.ppo import PPOLagrangian, XiMultiplier
+
+  torch.manual_seed(0)
+  alg = PPOLagrangian.__new__(PPOLagrangian)
+  alg.cost_names = ("drop",)
+  alg.cost_limits = torch.tensor([5.0])
+  alg.lagrangian_lr = 0.1
+  alg.lagrangian_xi_fit_steps = 200
+  alg.xi_multiplier = XiMultiplier(1, 1, (32, 32), init=1.0, lambda_max=100.0)
+  alg.xi_optimizer = torch.optim.Adam(alg.xi_multiplier.parameters(), lr=1e-2)
+  probe = torch.tensor([[-0.75], [0.75]])
+  assert torch.allclose(alg.xi_multiplier(probe), torch.ones(2, 1))  # starts constant at init
+  for _ in range(30):
+    xi = torch.rand(512, 1) * 2 - 1
+    cost = torch.where(xi > 0, 8.0, 2.0) + torch.randn(512, 1)  # over budget only for xi > 0
+    alg._finished_eps = [(xi, cost)]
+    out = alg._update_xi_multiplier()
+  lam = alg.xi_multiplier(probe).flatten()
+  assert lam[0] < 0.05  # slack side: 1 - 30 * 0.1 * 3 < 0 -> projected to 0
+  assert 8.0 < lam[1] < 11.0  # violated side: 1 + 30 * 0.1 * 3 = 10
+  assert 0.4 < out["lambda_xi_above_0.1/drop"] < 0.6

@@ -21,6 +21,23 @@ PPOLagrangian  PPO-Lagrangian with K constraints: a cost critic V_c(o_critic) wi
                episodes that *finished* since the last lambda update (work order: no partial
                episodes; with synchronized resets all episodes finish together). Budgets d_k
                are in the cost's own units (violating steps per episode for indicators).
+
+               gym-f1 PPO-Lag options (all off by default): cost_adv_normalization
+               "standard" with cost_adv_std_floor (cost advantages standardized like the
+               reward one, std floored), lagrangian_objective_normalization=False (A_r -
+               sum_k lambda_k A_c,k, no 1 + sum lambda), lagrangian_cost_ema_decay (lambda
+               steps on an EMA of J_c, initialised at the budget), lagrangian_min_episodes
+               (finished episodes pooled until at least this many), cost_bootstrap_time_outs
+               =False (the budget ends at the time limit: no cost bootstrap on time-outs).
+
+               xi-wise multiplier (lagrangian_xi=True): one constraint per xi,
+               J_c,k(pi; xi) <= d_k for every xi, with a multiplier function lambda_k(xi) =
+               clip(h_k(xi), 0, lambda_max), h an MLP on xi scaled to [-1, 1]. Dual step
+               in function space: for the finished episodes (xi_i, C_i) the targets
+               clip(lambda(xi_i) + lr (C_i - d), 0, lambda_max) are regressed onto h
+               (lagrangian_xi_fit_steps Adam steps, full batch), so lambda(xi) moves with
+               the local mean cost E[C | xi] - d; with a constant h this is the scalar
+               update above. Each transition uses the lambda of its own episode's xi.
 """
 
 from __future__ import annotations
@@ -66,6 +83,15 @@ class CostPPO(PPO):
     lagrangian_max: float = 100.0,
     cost_critic_lr: float = 1e-3,
     cost_adv_normalization: str = "center",
+    cost_adv_std_floor: float = 0.0,
+    lagrangian_objective_normalization: bool = True,
+    lagrangian_cost_ema_decay: float = 0.0,
+    lagrangian_min_episodes: int = 1,
+    cost_bootstrap_time_outs: bool = True,
+    lagrangian_xi: bool = False,
+    lagrangian_xi_hidden: tuple[int, ...] | list[int] = (64, 64),
+    lagrangian_xi_net_lr: float = 1e-3,
+    lagrangian_xi_fit_steps: int = 200,
     cat_p_max: tuple[float, ...] | list[float] = (),
     cat_cost_max: tuple[float, ...] | list[float] = (),
     **kwargs,
@@ -81,6 +107,17 @@ class CostPPO(PPO):
     if cost_adv_normalization not in ("center", "standard", "none"):
       raise ValueError(f"cost_adv_normalization: {cost_adv_normalization!r}")
     self.cost_adv_normalization = cost_adv_normalization
+    self.cost_adv_std_floor = cost_adv_std_floor
+    self.lagrangian_objective_normalization = lagrangian_objective_normalization
+    if not 0.0 <= lagrangian_cost_ema_decay < 1.0:
+      raise ValueError("lagrangian_cost_ema_decay must be in [0, 1)")
+    self.lagrangian_cost_ema_decay = lagrangian_cost_ema_decay
+    self.lagrangian_min_episodes = max(1, int(lagrangian_min_episodes))
+    self.cost_bootstrap_time_outs = cost_bootstrap_time_outs
+    self.lagrangian_xi = lagrangian_xi
+    self.lagrangian_xi_hidden = tuple(lagrangian_xi_hidden)
+    self.lagrangian_xi_net_lr = lagrangian_xi_net_lr
+    self.lagrangian_xi_fit_steps = lagrangian_xi_fit_steps
     self.cat_p_max_cfg = tuple(cat_p_max)
     self.cat_cost_max_cfg = tuple(cat_cost_max)
     self.cost_names: tuple[str, ...] = ()
@@ -102,6 +139,9 @@ class CostPPO(PPO):
     self.episode_cost = torch.zeros(n, k, device=self.device)
     self._finished_sum = torch.zeros(k, device=self.device)
     self._finished_count = 0
+    self._finished_eps: list[tuple[torch.Tensor, torch.Tensor]] = []  # (xi, C) per finished episode
+    self._xi_fn = None  # current xi per env scaled to [-1, 1] (set by PPOLagrangian if needed)
+    self._xi_step: torch.Tensor | None = None
     self.last_episode_cost = torch.full((k,), float("nan"))
 
   def _expand(self, values: tuple[float, ...], default: float, what: str) -> torch.Tensor:
@@ -126,6 +166,8 @@ class CostPPO(PPO):
     if bool(done.any()):
       self._finished_sum += self.episode_cost[done].sum(0)
       self._finished_count += int(done.sum())
+      if self._xi_step is not None:  # xi of the episodes that just ended (read at act time)
+        self._finished_eps.append((self._xi_step[done].clone(), self.episode_cost[done].clone()))
       self.episode_cost[done] = 0.0
     return cost
 
@@ -134,8 +176,9 @@ class CostPPO(PPO):
     super().process_env_step(obs, rewards, dones, extras)
 
   def _take_finished(self) -> torch.Tensor | None:
-    """Mean cost sums of the episodes finished since the last call (None if none)."""
-    if self._finished_count == 0:
+    """Mean cost sums of the episodes finished since the last call (None if none, or fewer
+    than lagrangian_min_episodes: those stay pooled for the next call)."""
+    if self._finished_count == 0 or self._finished_count < self.lagrangian_min_episodes:
       return None
     mean = self._finished_sum / self._finished_count
     self._finished_sum.zero_()
@@ -191,6 +234,28 @@ class CaTPPO(CostPPO):
     return losses
 
 
+class XiMultiplier(nn.Module):
+  """lambda_k(xi) = clip(h_k(xi), 0, lambda_max) with h an MLP; starts constant at init."""
+
+  def __init__(self, dim: int, k: int, hidden: tuple[int, ...], init: float, lambda_max: float) -> None:
+    super().__init__()
+    layers, d = [], dim
+    for h in hidden:
+      layers += [nn.Linear(d, h), nn.ELU()]
+      d = h
+    last = nn.Linear(d, k)
+    nn.init.zeros_(last.weight)
+    nn.init.constant_(last.bias, init)
+    self.net = nn.Sequential(*layers, last)
+    self.lambda_max = lambda_max
+
+  def raw(self, xi: torch.Tensor) -> torch.Tensor:
+    return self.net(xi)
+
+  def forward(self, xi: torch.Tensor) -> torch.Tensor:
+    return self.net(xi).clamp(0.0, self.lambda_max)
+
+
 class PPOLagrangian(CostPPO):
   """PPO-Lagrangian with a K-output cost critic on the (privileged) critic observations."""
 
@@ -208,18 +273,43 @@ class PPOLagrangian(CostPPO):
     self.cost_values = torch.zeros(t, n, k, device=self.device)
     self.cost_returns = torch.zeros(t, n, k, device=self.device)
     self.lagrange = torch.full((k,), float(self.lagrangian_init), device=self.device)
+    self.cost_ema = self.cost_limits.clone()  # gym-f1: the EMA starts at the budget
+    self.xi_multiplier = None
+    if self.lagrangian_xi:
+      state = getattr(env, "state", None)  # RsdrVecEnv's RsdrEnvState: active xi per env
+      if state is None or not hasattr(state, "active_xi"):
+        raise ValueError("lagrangian_xi needs the RSDR env wrapper (per-env xi)")
+      low, high, _ = state.adapter.domain.tensors(self.device)
+      self._xi_fn = lambda: 2.0 * (state.active_xi.to(self.device) - low) / (high - low) - 1.0
+      dim = low.numel()
+      self.xi_multiplier = XiMultiplier(
+        dim, k, self.lagrangian_xi_hidden, float(self.lagrangian_init), float(self.lagrangian_max)
+      ).to(self.device)
+      self.xi_optimizer = torch.optim.Adam(self.xi_multiplier.parameters(), lr=self.lagrangian_xi_net_lr)
+      self.xi_rollout = torch.zeros(t, n, dim, device=self.device)
 
   def act(self, obs):
+    step = self.storage.step
     actions = super().act(obs)
-    self.cost_values[self.storage.step] = self.cost_critic(obs).detach()
+    self.cost_values[step] = self.cost_critic(obs).detach()
+    if self._xi_fn is not None:
+      self._xi_step = self._xi_fn()
+      self.xi_rollout[step] = self._xi_step
     return actions
 
   def process_env_step(self, obs, rewards, dones, extras) -> None:
     step = self.storage.step
     super().process_env_step(obs, rewards, dones, extras)
-    if "time_outs" in extras:  # bootstrap costs on time-outs like PPO does for rewards
+    if self.cost_bootstrap_time_outs and "time_outs" in extras:  # bootstrap like PPO's rewards
       t_out = extras["time_outs"].to(self.device).float().view(-1, 1)
       self.costs[step] += self.cost_gamma * self.cost_values[step] * t_out
+
+  def _lambda_per_sample(self) -> torch.Tensor:
+    """lambda for every transition: [K] (scalar multiplier) or [T, N, K] (xi-wise)."""
+    if self.xi_multiplier is None:
+      return self.lagrange
+    with torch.no_grad():
+      return self.xi_multiplier(self.xi_rollout)
 
   def compute_returns(self, obs) -> None:
     super().compute_returns(obs)  # reward returns and standardized reward advantages
@@ -232,9 +322,12 @@ class PPOLagrangian(CostPPO):
     if self.cost_adv_normalization != "none":
       cost_adv = cost_adv - cost_adv.mean(dim=(0, 1), keepdim=True)
     if self.cost_adv_normalization == "standard":
-      cost_adv = cost_adv / (cost_adv.std(dim=(0, 1), keepdim=True) + 1e-8)
-    lam = self.lagrange
-    st.advantages = (st.advantages - (cost_adv * lam).sum(-1, keepdim=True)) / (1.0 + lam.sum())
+      cost_adv = cost_adv / (cost_adv.std(dim=(0, 1), keepdim=True).clamp(min=self.cost_adv_std_floor) + 1e-8)
+    lam = self._lambda_per_sample()
+    adv = st.advantages - (cost_adv * lam).sum(-1, keepdim=True)
+    if self.lagrangian_objective_normalization:
+      adv = adv / (1.0 + lam.sum(-1, keepdim=True))
+    st.advantages = adv
 
   def _update_cost_critic(self) -> float:
     st = self.storage
@@ -262,17 +355,46 @@ class PPOLagrangian(CostPPO):
     self.cost_critic.update_normalization(obs)
     return total / (self.num_learning_epochs * self.num_mini_batches)
 
+  def _update_xi_multiplier(self) -> dict[str, float]:
+    """Functional dual step on the pooled finished episodes (xi_i, C_i)."""
+    xi = torch.cat([x for x, _ in self._finished_eps])
+    c = torch.cat([y for _, y in self._finished_eps])
+    self._finished_eps.clear()
+    net = self.xi_multiplier
+    with torch.no_grad():
+      target = (net(xi) + self.lagrangian_lr * (c - self.cost_limits)).clamp(0.0, net.lambda_max)
+    for _ in range(self.lagrangian_xi_fit_steps):
+      loss = (net.raw(xi) - target).pow(2).mean()
+      self.xi_optimizer.zero_grad()
+      loss.backward()
+      self.xi_optimizer.step()
+    with torch.no_grad():
+      lam = net(xi)
+    self.lagrange = lam.mean(0)  # batch mean (logging; the "lagrangian" sampler score)
+    out = {"lambda_xi_fit_mse": float(loss), "lambda_xi_episodes": float(len(xi))}
+    for k, name in enumerate(self.cost_names):
+      out[f"lambda_xi_max/{name}"] = float(lam[:, k].max())
+      out[f"lambda_xi_above_0.1/{name}"] = float((lam[:, k] > 0.1).float().mean())
+    return out
+
   def update(self) -> dict[str, float]:
     cost_value_loss = self._update_cost_critic()
     finished = self._take_finished()
     losses = PPO.update(self)  # clears the storage
     if finished is not None:  # lambda from finished episodes only
-      self.lagrange = torch.clamp(
-        self.lagrange + self.lagrangian_lr * (finished - self.cost_limits), 0.0, self.lagrangian_max
-      )
+      if self.xi_multiplier is not None:
+        losses.update(self._update_xi_multiplier())
+      else:
+        d = self.lagrangian_cost_ema_decay
+        self.cost_ema = d * self.cost_ema + (1.0 - d) * finished
+        self.lagrange = torch.clamp(
+          self.lagrange + self.lagrangian_lr * (self.cost_ema - self.cost_limits), 0.0, self.lagrangian_max
+        )
     losses["cost_value"] = cost_value_loss
     for k, name in enumerate(self.cost_names):
       losses[f"lambda/{name}"] = float(self.lagrange[k])
+      if self.lagrangian_cost_ema_decay > 0 and self.xi_multiplier is None:
+        losses[f"cost_ema/{name}"] = float(self.cost_ema[k])
     losses.update(self._cost_log(finished))
     return losses
 
@@ -291,6 +413,10 @@ class PPOLagrangian(CostPPO):
     d["cost_critic_state_dict"] = self.cost_critic.state_dict()
     d["cost_optimizer_state_dict"] = self.cost_optimizer.state_dict()
     d["lagrange"] = self.lagrange.cpu()
+    d["cost_ema"] = self.cost_ema.cpu()
+    if self.xi_multiplier is not None:
+      d["xi_multiplier_state_dict"] = self.xi_multiplier.state_dict()
+      d["xi_optimizer_state_dict"] = self.xi_optimizer.state_dict()
     return d
 
   def load(self, loaded_dict: dict, load_cfg: dict | None, strict: bool) -> bool:
@@ -300,4 +426,9 @@ class PPOLagrangian(CostPPO):
       if load_cfg is None or load_cfg.get("optimizer"):
         self.cost_optimizer.load_state_dict(loaded_dict["cost_optimizer_state_dict"])
       self.lagrange = loaded_dict["lagrange"].to(self.device)
+      if "cost_ema" in loaded_dict:
+        self.cost_ema = loaded_dict["cost_ema"].to(self.device)
+      if self.xi_multiplier is not None and "xi_multiplier_state_dict" in loaded_dict:
+        self.xi_multiplier.load_state_dict(loaded_dict["xi_multiplier_state_dict"])
+        self.xi_optimizer.load_state_dict(loaded_dict["xi_optimizer_state_dict"])
     return out

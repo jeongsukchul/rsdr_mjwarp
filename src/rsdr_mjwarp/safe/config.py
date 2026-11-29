@@ -26,6 +26,19 @@ class SafePpoAlgorithmCfg(RslRlPpoAlgorithmCfg):
   lagrangian_max: float = 100.0
   cost_critic_lr: float = 1e-3
   cost_adv_normalization: str = "center"  # center | standard | none
+  # gym-f1 PPO-Lag (configs/base.yaml): standard + floor 1e-3, no (1 + lambda) division,
+  # EMA 0.5 of the finished-episode cost, lr 0.1, init 2, >= 384 finished episodes per
+  # step, cost gamma 0.9999 without time-out bootstrap. See safe/ppo.py.
+  cost_adv_std_floor: float = 0.0
+  lagrangian_objective_normalization: bool = True  # divide by 1 + sum lambda
+  lagrangian_cost_ema_decay: float = 0.0
+  lagrangian_min_episodes: int = 1
+  cost_bootstrap_time_outs: bool = True
+  # xi-wise multiplier lambda_k(xi) (one constraint per xi), regressed with lr lagrangian_lr.
+  lagrangian_xi: bool = False
+  lagrangian_xi_hidden: tuple[int, ...] = (64, 64)
+  lagrangian_xi_net_lr: float = 1e-3
+  lagrangian_xi_fit_steps: int = 200
   # CaT
   cat_p_max: tuple[float, ...] = ()  # max termination probability per cost (default 0.25)
   cat_cost_max: tuple[float, ...] = ()  # cost at which p_max is reached (default 1)
