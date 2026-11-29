@@ -86,8 +86,9 @@ class RsdrCfg:
   dual_lambda_max: float = 1e3
   # Delayed start (not in the reference): uniform DR until both hold, then `sampler`
   # (episodes drawn uniformly never enter its updates; GMM and dual start from their
-  # initial values). sampler_start_success: the first grid evaluation whose success_mean
-  # reaches it (needs eval_interval > 0 and eval_success_command). Defaults: no delay.
+  # initial values). sampler_start_success: success rate of the training episodes
+  # (mjlab's Metrics/<eval_success_command>/episode_success, stochastic policy, over at
+  # least num_envs finished episodes) reaching it. Defaults: no delay.
   sampler_start_iteration: int = 0
   sampler_start_success: float | None = None
 

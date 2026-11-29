@@ -79,8 +79,8 @@ class RsdrRunner(MjlabOnPolicyRunner):
   def __init__(self, env, train_cfg: dict, log_dir: str | None = None, device: str = "cpu", **kwargs):
     self.rsdr_cfg = _rsdr_cfg(train_cfg)
     c = self.rsdr_cfg
-    if c.sampler_start_success is not None and (c.eval_interval <= 0 or not c.eval_success_command):
-      raise ValueError("sampler_start_success needs eval_interval > 0 and eval_success_command")
+    if c.sampler_start_success is not None and not c.eval_success_command:
+      raise ValueError("sampler_start_success needs eval_success_command")
     adapter = ADAPTERS[self.rsdr_cfg.adapter]()
     sampler = make_sampler(self.rsdr_cfg, adapter.domain, getattr(env.unwrapped, "max_episode_length", None))
     rsdr_env = RsdrVecEnv(env, self.rsdr_cfg, sampler, adapter)
@@ -113,7 +113,7 @@ class RsdrRunner(MjlabOnPolicyRunner):
     if sampler.active or self.rsdr_env.iteration < c.sampler_start_iteration:
       return
     if c.sampler_start_success is not None:
-      success = stats.get("eval/success_mean")
+      success = self.rsdr_env.train_success
       if success is None or success < c.sampler_start_success:
         return
     self.rsdr_env.activate_sampler()

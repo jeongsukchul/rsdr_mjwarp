@@ -66,6 +66,13 @@ class RsdrVecEnv:
     # Non-finite rewards/observations seen since the last iteration, accumulated on the
     # device without a host sync (replaces RSL-RL's per-step check_nan when it is off).
     self._nonfinite = torch.zeros((), dtype=torch.bool, device=self.device)
+    # Training-episode success rate (for a delayed sampler start), from mjlab's command
+    # metric logged at each reset; None until num_envs episodes have finished.
+    self._success_key = (
+      f"Metrics/{cfg.eval_success_command}/episode_success" if cfg.sampler_start_success is not None else None
+    )
+    self._success_sum, self._success_n = 0.0, 0
+    self.train_success: float | None = None
 
     xi, aux = self._draw(self.num_envs)
     self.state.apply_now(u, xi, self._all)
@@ -118,6 +125,12 @@ class RsdrVecEnv:
       if self._cost_total is None:
         self._cost_total = torch.zeros_like(extras["cost"])
       self._cost_total += extras["cost"]
+    if self._success_key is not None:
+      value = extras.get("log", {}).get(self._success_key)
+      if value is not None:
+        n = int(dones.sum())
+        self._success_sum += float(value) * n
+        self._success_n += n
     if per_episode:
       done_ids = dones.nonzero(as_tuple=False).flatten()
       if len(done_ids) > 0:
@@ -240,6 +253,11 @@ class RsdrVecEnv:
         self._finished, self._num_finished = [], 0
         # Queued xi are not applied yet: draw them from the updated sampler.
         self._queue(self._all)
+    if self._success_key is not None and self._success_n >= self.num_envs:
+      self.train_success = self._success_sum / self._success_n
+      self._success_sum, self._success_n = 0.0, 0
+    if self.train_success is not None:
+      info["rsdr/train_success"] = self.train_success
     xi_now = self.state.active_xi
     for d, name in enumerate(self.state.adapter.domain.names):
       info.update(_stats(f"rsdr/xi_{name}", xi_now[:, d]))
