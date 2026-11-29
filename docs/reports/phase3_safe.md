@@ -132,13 +132,13 @@ Phase 2 UDR 정책(무제약, seed 3개)을 비용 후보와 여러 임계값으
 | Lag(0.05) + RSDR (c) cost score | 0.22 | 192.3 | 0.56 | 3.80 / 10.5 | 0 | 3.05 / 3.41 |
 | Lag(0.05) + dual-β cost GMMVI (d) | 0 | 189.0 | 0.55 | 3.25 / 8.32 | 0 | 4.00 / 3.01 |
 
-(평가: ξ 128개 × seed 8, 비용 = episode당 위반 step 수, 예산 drop 5 / table 1. 참고: 제약 없는 Phase 2 정책은 drop 평균 9.7(UDR) / 6.7(RSDR).)
+(평가: ξ 1024개(Sobol) × seed 8, 비용 = episode당 위반 step 수, 예산 drop 5 / table 1. 참고: 제약 없는 Phase 2 정책은 drop 평균 9.7(UDR) / 6.7(RSDR).)
 - **CaT는 탈락**: 1000 iteration까지 잡기가 한 번도 안 나옴(return 150에서 정체). 낙하·테이블 접촉 때 soft termination이 들어 올리기 시도 자체를 벌함. 본 실험에서 뺌.
 - **λ lr 0.01 선택**: 학습 초기 테이블 누르기로 lr 0.05에서는 λ_table이 9까지 올라 잡기가 늦게 나타남(500에서 성공 0 vs 0.34). 1000에서는 둘 다 성공 0.7대, drop은 0.01이 조금 낮음. 둘 다 drop 평균이 아직 예산 5 근처/위(수렴 중).
 - dual-β pilot(λ lr 0.05): 사용한 C의 EMA ≈ 1–2 < budget 6이라 violation이 −0.05에 붙어 β가 갱신마다 0.25%씩 줄어듦(1.0 → 0.90 @ iteration 574). 잡기가 나타난 뒤(~590) 학습 중 C의 EMA가 예산 6 근처(5.7–6.8)에서 오가며 β는 0.90 → 0.93(@1000)으로 조금 회복. 1000에서 drop 평균 3.25, CVaR10 8.3으로 pilot 중 가장 낮지만 성공률도 0.55로 (c)와 비슷하게 UDR보다 낮음(seed 1개). 잡기 전에는 비용이 예산 아래이므로 cost 쪽으로 덜 기울어짐. gym-f1처럼 budget 0이면 같은 구간에서 β가 계속 올라감(`--agent.rsdr.cost-beta-budget 0`).
 
 ### 10.4 본 실험 (`runs/safe_pick_main.sh`, 3 seed × 2000 iteration, λ lr 0.01)
-lag_udr, lag_rsdr_lagscore (b), lag_rsdr_costscore (c), lag_rsdr_dualcost (d). 비교 기준: 제약 없는 Phase 2 정책(ppo_udr, ppo_rsdr_rewardscore, `check_safe_pick_xi.py --main`). `compare_safe.py --task pick --root runs/safe_pick_main --final-iter 2000 --reference lag_udr` → `phase3_safe_pick.json`. 평가: ξ 128개(Sobol) × seed 8, seed 평균 후 ξ에 대해 통계, 3 seed의 평균 ± 표준편차.
+lag_udr, lag_rsdr_lagscore (b), lag_rsdr_costscore (c), lag_rsdr_dualcost (d). 비교 기준: 제약 없는 Phase 2 정책(ppo_udr, ppo_rsdr_rewardscore, `check_safe_pick_xi.py --main`). `compare_safe.py --task pick --root runs/safe_pick_main --final-iter 2000 --reference lag_udr` → `phase3_safe_pick.json`. 평가: ξ 1024개(Sobol) × seed 8, seed 평균 후 ξ에 대해 통계, 3 seed의 평균 ± 표준편차.
 
 | config | return 평균 | return CVaR10 | 성공 | corner 성공 | drop 평균 | drop CVaR10 | drop 예산(5) 초과율 | table 평균 | split-half r |
 |---|---|---|---|---|---|---|---|---|---|
@@ -197,6 +197,13 @@ UDR 예산 sweep 9개 run(seed별)으로 drop 평균에 대한 직선을 맞추�
 - 즉 sampler가 비용이 큰 ξ에 질량을 몰아도 정책의 최악 ξ 비용은 줄지 않고(오히려 늘고), 평균 제약이 q에서 걸리는 만큼 전체가 더 보수적이 될 뿐. Lagrangian 제약이 ξ 평균 하나라서, sampler가 어디로 가든 정책은 "q에서 평균 예산"만 맞추면 됨 — 최악 ξ를 직접 제약하려면 ξ별 제약(exact-penalty dual 등, §9)이 필요.
 - 한계: seed 3개, UDR 예산 2.5에서 seed 간 차이 큼(drop 1.7–4.4). 직선 근사는 drop 1.7–5.6 범위 안에서만.
 - (d′) 정규화 dual-β(β가 EMA를 따라 비례적으로 움직임)는 진행 중(`runs/safe_pick_dualnorm.sh`).
+
+### 10.6 sampler 분포 q에서의 평가 (`scripts/safe_pick_qeval.py`)
+PPO-Lag의 λ는 학습 episode(전부 q에서 추첨)의 비용 평균으로 갱신되므로 제약은 E_q[C] ≤ d (gym-f1 cost-only도 같음: 모든 env가 cost sampler). 그래서 uniform이 아니라 q에서도 비교: 각 RSDR run의 마지막 q(평가 점 1024개의 self-normalized 가중치)로 모든 정책의 drop / return / 성공을 가중 평균.
+- 마지막 q의 위치(질량 배율 평균, 범위 0.5–6, uniform 평균 3.25): (c) 1.1 / 2.0 / 2.2 (ESS 10 / 502 / 506), (d) 3.0 / 0.66 / 2.1 (ESS 2.0 / 2.3 / 247). 대부분 가볍거나 중간 상자 쪽, corner(무겁고 미끄러움)가 아님.
+- **마지막 q는 마지막 정책에게 적대적이지 않음**: 6 run 모두 자기 q에서의 drop이 uniform보다 낮음((c) 0.13 / 0.66 / 0.92 vs uniform 2.25 / 1.95 / 2.65; (d) 4.08 / 0.18 / 0.62 vs 3.06 / 3.60 / 2.91). sampler가 정책이 떨어뜨리는 ξ로 가면 정책은 그 ξ에서 들기를 포기해 비용을 없애고(corner 성공 0), q는 한 박자 늦게 따라감.
+- 자기 q에서 UDR 예산 sweep(9 run) 직선 대비 잔차: q가 넓게 남은 3 run((c) s1, s2, (d) s2)은 return +29 / +47 / +58, 성공 +0.22 / +0.35 / +0.41 (UDR 잔차 sd 12–14, 0.05–0.06)로 UDR보다 좋음. q가 무너진 run((c) s0 ESS 10: −68 / −0.44; (d) s0 ESS 2: −43 / −0.18; (d) s1 ESS 2: −11 / +0.03)은 나쁘거나 같음. 단 RSDR 정책의 q-비용이 UDR 범위 밖(더 낮음)이라 직선 외삽이고, q는 그 RSDR 정책의 학습 분포라 그 정책에 유리함.
+- 정리: "q에서 예산"은 지켜졌고(학습 중 ≈ 5, 평가 0.1–4.1), q가 넓게 유지된 run에서는 q 기준으로 UDR보다 나은 trade-off. 하지만 q가 정책을 따라다니며 바뀌므로 그 보장이 고정된 어려운 ξ 집합에 대한 것은 아니고, 고정된 최악 분포(ξ 상위 10%, CVaR10 = 밀도가 uniform의 10배 이하인 모든 q 중 최악)에서는 §10.5처럼 UDR보다 나쁨.
 
 
 ## 9. 남은 일
