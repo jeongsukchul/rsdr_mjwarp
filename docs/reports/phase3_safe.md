@@ -218,6 +218,33 @@ PPO-Lag의 λ는 학습 episode(전부 q에서 추첨)의 비용 평균으로 �
 - 정리: "q에서 예산"은 지켜졌고(학습 중 ≈ 5, 평가 0.1–4.1), q가 넓게 유지된 run에서는 q 기준으로 UDR보다 나은 trade-off. 하지만 q가 정책을 따라다니며 바뀌므로 그 보장이 고정된 어려운 ξ 집합에 대한 것은 아니고, 고정된 최악 분포(ξ 상위 10%, CVaR10 = 밀도가 uniform의 10배 이하인 모든 q 중 최악)에서는 §10.5처럼 UDR보다 나쁨.
 
 
+### 10.7 gym-f1 PPO-Lag 설정 (G), ξ별 multiplier (X), sampler 늦은 시작 (`runs/safe_pick_gymf1.sh`, `safe_pick_gymf1_rest.sh`, `safe_pick_late.sh`; 3 seed × 2000)
+설정 (모두 `safe/ppo.py`·`rl/` add-on 옵션, 기본값은 기존 동작):
+- **(G)** gym-f1 `configs/base.yaml`의 PPO-Lag: 목적 A_r − λ·Ã_c (cost advantage 표준화, std floor 0.001, (1+λ) 나눗셈 없음), λ ← clip(λ + 0.1·(EMA_0.5(J_c) − d), 0, 100), λ₀ 2, λ 한 step에 완료 episode ≥ 384, cost γ 0.9999, time-out에서 cost bootstrap 없음. **차이 하나**: 위반 (J_c − d)를 ±1로 clip(`lagrangian_violation_clip`). gym-f1의 비용은 0/1 충돌(예산 0)이라 위반이 step당 ≤ 1인데, 여기 비용은 위반 step 수(학습 초 table 99–150)라 원본 그대로는 λ_table이 2 → 9–16으로 튀고 표준화된 cost advantage가 이를 증폭해 500–750 iteration까지 성공 0(기존 0.40). 실패 로그 `runs/safe_pick_gymf1_verbatim_failed.out`. Advantage 정규화는 rollout 단위(gym-f1은 minibatch, 그쪽 주석도 rollout 권장).
+- **(X)** = (G) + ξ별 multiplier λ_k(ξ) = clip(MLP(ξ̃), 0, λ_max) (64-64 ELU, 마지막 층 0 초기화·bias λ₀). 함수 dual step: 완료 episode마다 목표 clip(λ(ξ_i) + lr·clip(C_i − d, ±1), 0, max)에 MLP를 회귀(Adam 200 step). 각 transition은 자기 episode ξ의 λ를 씀. MLP가 상수면 (G)의 스칼라 갱신과 같음. Episode별 ±1 clip 때문에 λ(ξ)는 그 ξ 비용의 평균이 아니라 **중앙값 비슷한 것**(비용 > d인 episode 비율 > ½이면 증가)을 제약함.
+- **늦은 시작** (`RsdrCfg.sampler_start_success`, `samplers.base.DelayedSampler`): 학습 episode 성공률(mjlab `Metrics/lift_height/episode_success`, 4096 episode 이상)이 0.05에 닿을 때까지 UDR, 그 뒤 (d″). 그 전엔 GMM·β dual 갱신 없음(초기값 유지), 전환 때 진행·대기 중인 uniform episode는 GMMVI 갱신에서 제외(세대 번호를 max_lag 너머로 이동) → 첫 GMM 갱신은 전환 후 1–2 episode(13–25 iteration) 뒤. 전환 iteration: 원래 설정 388 / 475 / 388, (G) 550 / 1125 / 1263.
+
+결과 (UDR 직선 = §10.5의 원래 PPO-Lag 예산 sweep 9 run; 잔차는 seed 평균, 괄호는 seed별):
+
+| config | 성공 | drop 평균 | table | drop CVaR10 | return 평균 잔차 | return CVaR10 잔차 | drop CVaR10 잔차 | 마지막 q ESS |
+|---|---|---|---|---|---|---|---|---|
+| Lag + UDR | 0.71 | 5.51 | 0.01 | 14.2 | +1.6 | +0.1 | +0.6 | – |
+| Lag + (d″) | 0.49 | 2.25 | 0.00 | 8.4 | +6.1 | **−5.0** (−7.2, −3.9, −3.8) | **+2.2** | 242 / 374 / 202 |
+| Lag + (d″) 늦은 시작 | 0.48 | 2.26 | 0.00 | 9.0 | +5.4 | **−6.8** (−8.2, −6.8, −5.4) | **+2.7** | 120 / 160 / 10 |
+| (G) + UDR | 0.63 | 4.17 | 0.01 | 11.2 | +8.4 | **+3.8** (+5.4, +5.2, +0.8) | +0.6 | – |
+| (G) + (d″) | 0.52 | 3.12 | 0.06 | 8.9 | +8.9 | **+3.4** (+4.5, +2.4, +3.4) | +0.7 | 741 / 958 / 956 |
+| (G) + (d″) 늦은 시작 | 0.55 | 4.05 | 0.05 | 9.9 | −9.1 | **−4.6** (−2.9, −1.6, −9.2) | −0.4 | 240 / 169 / 25 |
+| (X) + UDR | 0.50 | 3.10 | **0.50** | 8.4 | +4.1 | +2.6 | +0.3 | – |
+| (X) + (d″) | 0.56 | 3.96 | **0.61** | 12.1 | +8.8 | −1.1 | +2.0 | 44 / 12 / 658 |
+
+(UDR 잔차 sd: return 평균 3.3, return CVaR10 1.1, drop CVaR10 0.7.)
+
+- **(G)는 PPO-Lag 자체를 낫게 함**: UDR에서 drop 4.2(예산 5보다 보수적)인데 같은 drop의 원래 UDR보다 return CVaR10 +3.8(3 seed 모두 +), return 평균 +8.4 → trade-off 곡선이 위로 이동. grasping은 늦음(학습 성공 0.05 도달 477 / 866 / 1098 vs 원래 403–695). 단 (G)의 예산 sweep은 없어서 (G) 안의 비교는 "곡선이 평행 이동"이라는 가정 아래서만.
+- **(G) + (d″) ≈ (G) + UDR**: 원래 설정의 CVaR10 손해(−5.0)가 사라졌지만(+3.4), 이유는 sampler가 거의 꺼졌기 때문 — β가 −6에서 −1.3 / −0.11 / −0.16으로 줄고(정책 비용이 예산보다 낮아 dual이 β를 0 쪽으로) 마지막 q ESS 741–958(거의 uniform).
+- **늦은 시작은 이득 없음**: 원래 설정에서 평균은 (d″)와 같고 최악 ξ는 약간 나쁨(차이는 seed 간 편차 크기). (G)에서는 오히려 나빠짐(return CVaR10 +3.4 → −4.6). 원인은 β: 처음부터 켜면 grasping 전(비용 대부분 table, 금방 예산 아래)에 β가 0 쪽으로 줄어 있는데, 늦게 켜면 β가 초기값 −6에서 바로 drop 비용(예산 위)을 만나 −8 – −12로 커짐(원래 설정 마지막 β: 처음부터 −5.1 / −4.5 / −6.4, 늦은 시작 −7.6 / −8.2 / −9.2; (G) 처음부터 −1.3 / −0.1 / −0.2, 늦은 시작 −11.5 / −9.6 / −7.5). 즉 늦은 시작의 효과는 "더 센 sampler"이고, 세질수록 고정된 최악 ξ 지표가 나빠지는 §10.5의 경향과 같음. 학습 초 비용이 ξ와 무관한 노이즈라서 손해가 생긴 것은 아님.
+- **(X)는 최악 ξ를 개선하지 못함**: drop CVaR10 잔차 +0.3 / +2.0으로 UDR과 같거나 나쁨. table_force 비용이 다시 생김(0.3–0.9; 원래·G ≤ 0.06): 마지막에 λ_table(ξ) > 0.1인 ξ 비율 7% / 27% / 15%(X + UDR) — episode별 ±1 clip 갱신이 중앙값처럼 움직여, 대부분 ξ에서 table 위반 episode가 절반 미만이면 λ가 0으로 내려감. λ_drop(ξ)는 64–100%의 ξ에서 > 0.1, 최대 2.0–5.3으로 ξ 따라 갈리긴 하지만 평균 위반이 아닌 다수결을 제약하므로 꼬리(최악 ξ)는 그대로. 최악 ξ를 제약하려면 clip 없이 episode 비용 평균에 대한 ξ별 dual(또는 CVaR 제약)이 필요한데, 그러면 원본 (G)처럼 큰 비용 단위에서 λ가 튐 → 비용을 rate로 정규화한 뒤 시도할 일.
+- 정리: SafePickCube에서 RSDR cost sampler는 PPO-Lag 설정(원래 / G), 시작 시점(처음 / grasping 후), 제약 형태(평균 / ξ별 중앙값)를 바꿔도 고정된 최악 ξ에서 UDR보다 나은 적이 없음. 가장 좋은 최악 ξ 결과는 sampler가 사실상 uniform인 (G) + UDR / (G) + (d″).
+
 ## 9. 남은 일
 - **ξ가 비용을 좌우하는 태스크**(Safe-RSDR 판정에 필요). 학습 전에 기존 정책으로 split-half 신뢰도와 ξ–비용 상관을 먼저 재서(수 분) 통과한 설계만 본 실험. 후보:
   1. **SafePickCube**(추천): Phase 2에서 이미 ξ(상자 질량 × 마찰)가 결과를 크게 좌우함이 확인됨(UDR 최악 영역 성공률 0.25). 비용 = 상자 낙하·미끄러짐, 테이블 접촉력·그립력 초과(libfranka reflex보다 낮은 임계값). 무거운·미끄러운 상자에서 같은 정책이 더 세게 쥐거나 떨어뜨리므로 비용이 ξ를 따라갈 가능성이 큼.
