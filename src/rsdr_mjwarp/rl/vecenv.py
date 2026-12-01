@@ -18,6 +18,11 @@ Safe tasks (``extras["cost"]`` present): the mean per-step cost of each env sinc
 last reset is tracked too, and ``rsdr_cfg.sampler_score`` picks the sampler score
 (reward / lagrangian / cost, see RsdrCfg). ``lagrange_fn`` (set by RsdrRunner when the
 algorithm has multipliers) returns the current lambda [K].
+
+``log_importance_weight()`` gives, per env, log U(xi) - log q(xi) for the active xi, with q
+the sampler state that drew it (stored at draw time; 0 for samplers without a density).
+PPOLagrangian uses it for constraints under the uniform distribution
+(``cost_importance_weighting``).
 """
 
 from __future__ import annotations
@@ -59,6 +64,10 @@ class RsdrVecEnv:
     self._gen = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
     self._pending_aux = self._aux.clone()
     self._pending_gen = self._gen.clone()
+    low, high, _ = adapter.domain.tensors(self.device)
+    self._log_uniform = -float(torch.log(high - low).sum())
+    self._logq = torch.full((self.num_envs,), self._log_uniform, device=self.device)
+    self._pending_logq = self._logq.clone()
     self._finished: list[tuple[torch.Tensor, ...]] = []
     self._snapshots: dict[int, Any] = {}
     self._snapshot()
@@ -77,6 +86,7 @@ class RsdrVecEnv:
     xi, aux = self._draw(self.num_envs)
     self.state.apply_now(u, xi, self._all)
     self._aux[:] = aux
+    self._logq[:] = self._log_density(xi)
     # Initial observation consistent with the initial xi (nothing is pending yet, so
     # the reset term leaves xi alone).
     self.env.reset()
@@ -168,6 +178,17 @@ class RsdrVecEnv:
       else:
         self._cost_total[env_ids] = 0.0
 
+  def _log_density(self, xi: torch.Tensor) -> torch.Tensor:
+    """log q(xi) under the sampler's current state (uniform density if it has none)."""
+    if not hasattr(self.sampler, "log_density"):
+      return torch.full((xi.shape[0],), self._log_uniform, device=self.device)
+    with torch.no_grad():
+      return self.sampler.log_density(xi).to(self.device, torch.float32)
+
+  def log_importance_weight(self) -> torch.Tensor:
+    """log U(xi) - log q(xi) of each env's active xi, q = the state that drew it [num_envs]."""
+    return self._log_uniform - self._logq
+
   def _draw(self, n: int) -> tuple[torch.Tensor, torch.Tensor]:
     xi, aux = self.sampler.sample(n)
     aux = torch.full((n,), -1, dtype=torch.long) if aux is None else aux
@@ -177,6 +198,7 @@ class RsdrVecEnv:
     xi, aux = self._draw(len(env_ids))
     self.state.set_pending(xi, env_ids)
     self._pending_aux[env_ids] = aux
+    self._pending_logq[env_ids] = self._log_density(xi)
     self._pending_gen[env_ids] = self.generation
 
   def _snapshot(self) -> None:
@@ -200,6 +222,7 @@ class RsdrVecEnv:
     # The reset term has applied the pending xi of these envs; queue the next one.
     self._aux[done_ids] = self._pending_aux[done_ids]
     self._gen[done_ids] = self._pending_gen[done_ids]
+    self._logq[done_ids] = self._pending_logq[done_ids]
     self._queue(done_ids)
 
   def activate_sampler(self) -> None:
@@ -214,6 +237,7 @@ class RsdrVecEnv:
       xi, aux = self._draw(self.num_envs)
       self.state.apply_now(self.unwrapped, xi, self._all)
       self._aux[:] = aux
+      self._logq[:] = self._log_density(xi)
       return
     self.generation += self.rsdr_cfg.per_episode_max_lag + 1
     self._snapshot()
@@ -232,6 +256,7 @@ class RsdrVecEnv:
       new_xi, new_aux = self._draw(self.num_envs)
       self.state.apply_now(self.unwrapped, new_xi, self._all)
       self._aux[:] = new_aux
+      self._logq[:] = self._log_density(new_xi)
       self.score.reset()
       self._reset_cost()
     else:

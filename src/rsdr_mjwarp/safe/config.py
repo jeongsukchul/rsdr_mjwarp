@@ -40,6 +40,10 @@ class SafePpoAlgorithmCfg(RslRlPpoAlgorithmCfg):
   lagrangian_xi_hidden: tuple[int, ...] = (64, 64)
   lagrangian_xi_net_lr: float = 1e-3
   lagrangian_xi_fit_steps: int = 200
+  # Constraint under the uniform xi distribution with RSDR (importance weights U/q, see
+  # safe/ppo.py), truncated at cost_iw_clip.
+  cost_importance_weighting: bool = False
+  cost_iw_clip: float | None = 10.0
   # CaT
   cat_p_max: tuple[float, ...] = ()  # max termination probability per cost (default 0.25)
   cat_cost_max: tuple[float, ...] = ()  # cost at which p_max is reached (default 1)

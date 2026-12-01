@@ -41,6 +41,15 @@ PPOLagrangian  PPO-Lagrangian with K constraints: a cost critic V_c(o_critic) wi
                (lagrangian_xi_fit_steps Adam steps, full batch), so lambda(xi) moves with
                the local mean cost E[C | xi] - d; with a constant h this is the scalar
                update above. Each transition uses the lambda of its own episode's xi.
+
+               Constraint under the uniform xi distribution (cost_importance_weighting=
+               True, needs the RSDR env wrapper): training xi come from the sampler q, so
+               the plain J_c is E_q[C] and a sampler that favours costly xi tightens the
+               budget. With w = U(xi) / q(xi) of each episode's xi (q = the sampler state
+               that drew it), J_c is the self-normalized estimate sum w C / sum w of
+               E_U[C], and the cost advantages are multiplied by w / mean(w) over the
+               rollout (gradient of E_U[C] from q samples). w is truncated at cost_iw_clip
+               (before both). The reward part stays under q (the RSDR objective).
 """
 
 from __future__ import annotations
@@ -96,6 +105,8 @@ class CostPPO(PPO):
     lagrangian_xi_hidden: tuple[int, ...] | list[int] = (64, 64),
     lagrangian_xi_net_lr: float = 1e-3,
     lagrangian_xi_fit_steps: int = 200,
+    cost_importance_weighting: bool = False,
+    cost_iw_clip: float | None = 10.0,
     cat_p_max: tuple[float, ...] | list[float] = (),
     cat_cost_max: tuple[float, ...] | list[float] = (),
     **kwargs,
@@ -123,6 +134,8 @@ class CostPPO(PPO):
     self.lagrangian_xi_hidden = tuple(lagrangian_xi_hidden)
     self.lagrangian_xi_net_lr = lagrangian_xi_net_lr
     self.lagrangian_xi_fit_steps = lagrangian_xi_fit_steps
+    self.cost_importance_weighting = cost_importance_weighting
+    self.cost_iw_clip = cost_iw_clip
     self.cat_p_max_cfg = tuple(cat_p_max)
     self.cat_cost_max_cfg = tuple(cat_cost_max)
     self.cost_names: tuple[str, ...] = ()
@@ -144,6 +157,9 @@ class CostPPO(PPO):
     self.episode_cost = torch.zeros(n, k, device=self.device)
     self._finished_sum = torch.zeros(k, device=self.device)
     self._finished_count = 0
+    self._finished_wsum = 0.0
+    self._w_fn = None  # importance weight U/q per env (set by PPOLagrangian if needed)
+    self._w_step: torch.Tensor | None = None
     self._finished_eps: list[tuple[torch.Tensor, torch.Tensor]] = []  # (xi, C) per finished episode
     self._xi_fn = None  # current xi per env scaled to [-1, 1] (set by PPOLagrangian if needed)
     self._xi_step: torch.Tensor | None = None
@@ -169,7 +185,12 @@ class CostPPO(PPO):
     self.episode_cost += cost
     done = dones.view(-1) > 0
     if bool(done.any()):
-      self._finished_sum += self.episode_cost[done].sum(0)
+      if self._w_step is None:
+        self._finished_sum += self.episode_cost[done].sum(0)
+      else:  # weight of the episodes that just ended (read at act time)
+        w = self._w_step[done]
+        self._finished_sum += (w[:, None] * self.episode_cost[done]).sum(0)
+        self._finished_wsum += float(w.sum())
       self._finished_count += int(done.sum())
       if self._xi_step is not None:  # xi of the episodes that just ended (read at act time)
         self._finished_eps.append((self._xi_step[done].clone(), self.episode_cost[done].clone()))
@@ -185,9 +206,11 @@ class CostPPO(PPO):
     than lagrangian_min_episodes: those stay pooled for the next call)."""
     if self._finished_count == 0 or self._finished_count < self.lagrangian_min_episodes:
       return None
-    mean = self._finished_sum / self._finished_count
+    norm = self._finished_count if self._w_step is None else self._finished_wsum
+    mean = self._finished_sum / norm
     self._finished_sum.zero_()
     self._finished_count = 0
+    self._finished_wsum = 0.0
     self.last_episode_cost = mean.cpu()
     return mean
 
@@ -292,6 +315,18 @@ class PPOLagrangian(CostPPO):
       ).to(self.device)
       self.xi_optimizer = torch.optim.Adam(self.xi_multiplier.parameters(), lr=self.lagrangian_xi_net_lr)
       self.xi_rollout = torch.zeros(t, n, dim, device=self.device)
+    self.w_rollout = None
+    if self.cost_importance_weighting:
+      if not hasattr(env, "log_importance_weight"):
+        raise ValueError("cost_importance_weighting needs the RSDR env wrapper (RsdrVecEnv)")
+      clip = self.cost_iw_clip
+
+      def w_fn() -> torch.Tensor:
+        w = env.log_importance_weight().to(self.device).exp()
+        return w if clip is None else w.clamp(max=clip)
+
+      self._w_fn = w_fn
+      self.w_rollout = torch.ones(t, n, device=self.device)
 
   def act(self, obs):
     step = self.storage.step
@@ -300,6 +335,9 @@ class PPOLagrangian(CostPPO):
     if self._xi_fn is not None:
       self._xi_step = self._xi_fn()
       self.xi_rollout[step] = self._xi_step
+    if self._w_fn is not None:
+      self._w_step = self._w_fn()
+      self.w_rollout[step] = self._w_step
     return actions
 
   def process_env_step(self, obs, rewards, dones, extras) -> None:
@@ -333,6 +371,8 @@ class PPOLagrangian(CostPPO):
       cost_adv = cost_adv - cost_adv.mean(dim=(0, 1), keepdim=True)
     if self.cost_adv_normalization == "standard":
       cost_adv = cost_adv / (cost_adv.std(dim=(0, 1), keepdim=True).clamp(min=self.cost_adv_std_floor) + 1e-8)
+    if self.w_rollout is not None:
+      cost_adv = cost_adv * (self.w_rollout / self.w_rollout.mean()).unsqueeze(-1)
     lam = self._lambda_per_sample()
     adv = st.advantages - (cost_adv * lam).sum(-1, keepdim=True)
     if self.lagrangian_objective_normalization:
@@ -401,6 +441,12 @@ class PPOLagrangian(CostPPO):
           self.lagrange + self.lagrangian_lr * self._violation(self.cost_ema), 0.0, self.lagrangian_max
         )
     losses["cost_value"] = cost_value_loss
+    if self.w_rollout is not None:
+      w = self.w_rollout
+      losses["cost_iw/ess_fraction"] = float(w.sum() ** 2 / (w.pow(2).sum() * w.numel()))
+      losses["cost_iw/max"] = float(w.max())
+      if self.cost_iw_clip is not None:
+        losses["cost_iw/clipped_fraction"] = float((w >= self.cost_iw_clip).float().mean())
     for k, name in enumerate(self.cost_names):
       losses[f"lambda/{name}"] = float(self.lagrange[k])
       if self.lagrangian_cost_ema_decay > 0 and self.xi_multiplier is None:

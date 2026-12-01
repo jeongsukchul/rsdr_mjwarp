@@ -204,6 +204,8 @@ def test_delayed_sampler_starts_uniform_then_inner():
   env._pending_aux = torch.full((8,), -1, dtype=torch.long)
   env._pending_gen = torch.zeros(8, dtype=torch.long)
   env._all = torch.arange(8)
+  env._log_uniform = -float(np.log(2.0))
+  env._pending_logq = torch.zeros(8)
   pending = {}
 
   class _State:
@@ -215,9 +217,38 @@ def test_delayed_sampler_starts_uniform_then_inner():
   assert s.active and env.generation == 5 and env._finished == [] and env._num_finished == 0
   assert set(env._snapshots) == {5} and (env._pending_gen == 5).all()
   assert (env._pending_aux >= 0).all()  # drawn from the GMM (component ids)
+  assert torch.allclose(env._pending_logq, s.log_density(pending["xi"]))  # density of the drawing state
   # An episode started before activation (gen <= 3) fails `gen >= generation - max_lag`.
   assert 3 < env.generation - cfg.per_episode_max_lag
   sd = s.state_dict()
   s2 = make_sampler(cfg, dom, episode_length=300)
   s2.load_state_dict(sd)
   assert s2.active
+
+
+def test_importance_weighted_constraint_recovers_uniform_mean():
+  """J_c with w = U/q over finished episodes estimates E_U[C], not E_q[C]."""
+  from rsdr_mjwarp.safe.ppo import CostPPO
+
+  torch.manual_seed(0)
+  alg = CostPPO.__new__(CostPPO)
+  n = 20000
+  # xi in [0, 1]; q puts 80% of the mass on [0.5, 1] where the cost is 10 (0 elsewhere).
+  hi = torch.rand(n) < 0.8
+  xi = torch.where(hi, 0.5 + 0.5 * torch.rand(n), 0.5 * torch.rand(n))
+  q = torch.where(xi >= 0.5, 1.6, 0.4)
+  cost = torch.where(xi >= 0.5, 10.0, 0.0)[:, None]
+  alg.lagrangian_min_episodes = 1
+  alg.device = "cpu"
+  alg.costs = torch.zeros(1, n, 1)
+  alg.storage = type("S", (), {"step": 0})()
+  alg.episode_cost = torch.zeros(n, 1)
+  alg._finished_sum = torch.zeros(1)
+  alg._finished_count, alg._finished_wsum = 0, 0.0
+  alg._xi_step = None
+  alg._w_step = 1.0 / q  # U = 1 on [0, 1]
+  alg._record_costs({"cost": cost}, torch.ones(n))
+  assert abs(float(alg._take_finished()[0]) - 5.0) < 0.15  # E_U[C] = 5 (E_q[C] = 8)
+  alg._w_step = None
+  alg._record_costs({"cost": cost}, torch.ones(n))
+  assert abs(float(alg._take_finished()[0]) - 8.0) < 0.15
