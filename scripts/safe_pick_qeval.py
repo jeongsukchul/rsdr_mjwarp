@@ -9,7 +9,8 @@ def load(c):
   return out
 RS=['lag_rsdr_costscore','lag_rsdr_dualcost','lag_rsdr_dualcost_norm','lag_rsdr_dualcost_rate',
     'lag_rsdr_dualcost_rate_late','lag_rsdr_dualcost_rate_g','lag_rsdr_dualcost_rate_xi','lag_rsdr_dualcost_rate_g_late',
-    'lag_rsdr_dualcost_rate_g_late_cap1','lag_rsdr_dualcost_rate_g_late_cap2','lag_rsdr_dualcost_rate_g_late_cap4']
+    'lag_rsdr_dualcost_rate_g_late_cap1','lag_rsdr_dualcost_rate_g_late_cap2','lag_rsdr_dualcost_rate_g_late_cap4',
+    'lag_rsdr_dualcost_rate_g_late_s1','lag_rsdr_dualcost_rate_g_late_s2']
 cfgs=['lag_udr','lag_udr_b3.5','lag_udr_b2.5','lag_udr_g','lag_udr_xi',*RS]
 D={c:load(c) for c in cfgs}
 RS=[c for c in RS if D[c]]; cfgs=[c for c in cfgs if D[c]]

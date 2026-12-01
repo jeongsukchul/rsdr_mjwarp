@@ -38,7 +38,8 @@ CONFIGS = ("ppo_udr", "ppo_rsdr_rewardscore", "cat_udr", "lag_udr", "lag_rsdr_la
            "lag_rsdr_dualcost", "lag_rsdr_dualcost_norm", "lag_rsdr_dualcost_rate", "lag_udr_b3.5", "lag_udr_b2.5",
            "lag_udr_g", "lag_rsdr_dualcost_rate_g", "lag_udr_xi", "lag_rsdr_dualcost_rate_xi",
            "lag_rsdr_dualcost_rate_g_late", "lag_rsdr_dualcost_rate_xi_late", "lag_rsdr_dualcost_rate_late",
-           "lag_rsdr_dualcost_rate_g_late_cap1", "lag_rsdr_dualcost_rate_g_late_cap2", "lag_rsdr_dualcost_rate_g_late_cap4")
+           "lag_rsdr_dualcost_rate_g_late_cap1", "lag_rsdr_dualcost_rate_g_late_cap2", "lag_rsdr_dualcost_rate_g_late_cap4",
+           "lag_rsdr_dualcost_rate_g_late_s1", "lag_rsdr_dualcost_rate_g_late_s2")
 # corner(g): a-priori hardest xi; bins: (dim, edges) for rows and columns of the cost table.
 TASKS = {
   "reach": {
