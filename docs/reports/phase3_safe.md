@@ -272,6 +272,24 @@ PPO-Lag의 λ는 학습 episode(전부 q에서 추첨)의 비용 평균으로 �
   - 자기 q 아래 평가(`safe_pick_qeval.py`)에서는 반대: scale 2 정책의 E_q[drop] 1.28 / 1.04 / 0.78이 같은 q 아래 UDR 정책들(1.3–4.2)보다 낮고, return 잔차 +18 / +31 / +23(UDR sd 13–14), 성공 +0.15 – +0.23. 즉 sampler는 자기가 고른 분포에서는 제 역할을 하지만, 그 분포가 고정된 최악 ξ(return 기준)와 어긋남.
 - 정리: SafePickCube에서 RSDR cost sampler는 PPO-Lag 설정(원래 / G), 시작 시점(처음 / grasping 후), 세기(β 상한, gym-f1식 scale), 제약 형태(평균 / ξ별 중앙값)를 바꿔도 고정된 최악 ξ에서 UDR보다 나은 적이 없음. 가장 좋은 최악 ξ 결과는 sampler가 사실상 uniform인 (G) + UDR / (G) + (d″) / |β| ≤ 1.
 
+### 10.8 reward 점수 RSDR + 제약의 기준 분포 (uniform IW)
+- 왜 cost sampler가 안 되나(§10.7): PPO-Lag는 UDR에서도 corner를 포기함(corner 성공 0.04, 무제약 PPO 0.36). 포기한 corner는 낙하 비용 ≈ 0이라 cost 점수는 그곳을 "안전"으로 봄. 또 J_c는 학습 episode(ξ ~ q)로 재므로 제약이 E_q[C] ≤ d가 되어 sampler가 예산의 의미를 바꿈.
+- 구현 (`safe/ppo.py`, `rl/vecenv.py`; RSL-RL·mjlab 그대로): `RsdrVecEnv`가 env마다 ξ를 뽑은 sampler 상태의 log q(ξ)를 저장하고 `log_importance_weight()` = log U − log q를 줌. `--agent.algorithm.cost-importance-weighting True`면 w = U/q(상한 `cost_iw_clip` 10)로 J_c = Σ w C / Σ w(자기정규화, E_U[C] 추정), cost advantage × w / mean(w). reward 쪽은 q 그대로(RSDR 목적). 단위 테스트: E_U[C] = 5 / E_q[C] = 8 예제에서 각각 회복.
+- 실행 (`runs/safe_pick_iw.sh`): 원래 PPO-Lag + Phase 2 sampler(GMMVI, β −10, reward 점수, 처음부터), IW 없음(`lag_rsdr_rewardscore`) / 있음(`lag_rsdr_rewardscore_iw`), 3 seed씩. 잔차는 원래 UDR 직선 기준(UDR sd: return 평균 3.3, CVaR10 1.1, drop CVaR10 0.7).
+
+| 설정 (원래 PPO-Lag) | q ESS | q 질량 평균 / corner 질량 | 성공 | corner 성공 | drop 평균 | return 평균 잔차 | return CVaR10 잔차 | drop CVaR10 잔차 |
+|---|---|---|---|---|---|---|---|---|
+| UDR | 1024 | 3.25 / 0.11 | 0.71 | 0.04 | 5.51 | +1.6 | +0.1 | +0.6 |
+| reward RSDR | 620–685 | 4.2–4.4 / 0.23–0.27 | 0.70 | **0.13** (0.15, 0.11, 0.13) | 4.90 | **+16.2** (+20.0, +14.4, +14.1) | **+2.1** (+2.0, +2.6, +1.7) | **+2.9** (+4.0, +2.6, +2.3) |
+| reward RSDR + IW | 683–773 | 4.1–4.3 / 0.19–0.22 | 0.63 | 0.08 | 4.37 | +8.0 (+5.6, +5.1, +13.3) | +0.3 (+0.5, −1.5, +1.8) | +1.1 (+1.3, +0.4, +1.7) |
+| cost RSDR (d″) | 202–374 | – / 0.00 | 0.49 | 0.01 | 2.25 | +6.1 | −4.9 | +2.1 |
+| Lagrangian 점수 (b) | 2–8 | – | 0.62 | 0.00 | 5.62 | −16.7 | −8.5 | +1.5 |
+
+- **reward 점수 RSDR이 Safe pick에서 처음으로 return 쪽에서 UDR을 이김**: q가 무거운 상자로 감(질량 평균 4.3, corner 질량 0.25 = uniform의 2.3배), return 평균 잔차 +16(UDR sd의 5배, 3 seed 모두 +14 이상), return CVaR10 +2.1(1.9배, 3 seed 모두 +1.7 이상), corner 성공 0.04 → 0.13. 평균 drop 4.9로 예산 안.
+- **대가는 비용 꼬리**: drop CVaR10 잔차 +2.9(UDR sd의 4배). corner를 다시 시도하면서 낙하가 무겁고 미끄러운 칸에 몰림(drop 표 corner 칸 1.7 → 3.6, 중간 마찰 × 무거운 칸 9.4 → 11.0). 즉 평균 제약 아래에서 "최악 ξ return ↑ ↔ 최악 ξ 비용 ↑" 교환. 무제약 RSDR(corner 성공 0.78)만큼은 회복하지 못함.
+- **IW는 효과를 줄임**: 제약을 uniform 기준으로 바꾸자 return 잔차 +16 → +8, CVaR10 +2.1 → +0.3(UDR과 구별 안 됨), drop CVaR10 +2.9 → +1.1, corner 성공 0.13 → 0.08. reward sampler의 q에서는 E_q[drop](평가 6.6–7.2)이 E_U[drop](4.9)보다 커서, IW 없는 제약이 오히려 "어려운 ξ에서의 비용"을 예산으로 묶고 있었음. IW로 그 압력이 uniform 평균으로 희석되며 정책이 UDR 쪽으로 돌아감(IW 가중치 ESS 0.5–0.9, 상한 10에 걸린 비율 < 0.1%라 추정 잡음 탓은 아님). 앞에서 세운 가설("E_q 제약이 sampler를 방해")은 cost sampler에는 맞지만 reward sampler에는 반대.
+- 정리: Safe pick에서 RSDR이 작동하려면 점수가 return을 봐야 함(cost / Lagrangian 점수는 실패). reward 점수 RSDR + 평균 PPO-Lag는 최악 ξ return과 corner 성공을 올리지만 최악 ξ 비용을 같이 올림. 두 꼬리를 함께 줄이려면 ξ별 제약이 필요함(§9).
+
 ## 9. 남은 일
 - **ξ가 비용을 좌우하는 태스크**(Safe-RSDR 판정에 필요). 학습 전에 기존 정책으로 split-half 신뢰도와 ξ–비용 상관을 먼저 재서(수 분) 통과한 설계만 본 실험. 후보:
   1. **SafePickCube**(추천): Phase 2에서 이미 ξ(상자 질량 × 마찰)가 결과를 크게 좌우함이 확인됨(UDR 최악 영역 성공률 0.25). 비용 = 상자 낙하·미끄러짐, 테이블 접촉력·그립력 초과(libfranka reflex보다 낮은 임계값). 무거운·미끄러운 상자에서 같은 정책이 더 세게 쥐거나 떨어뜨리므로 비용이 ξ를 따라갈 가능성이 큼.
