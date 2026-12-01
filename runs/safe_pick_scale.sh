@@ -3,7 +3,7 @@
 # = beta * scale * C~, normalized cost rate), beta starts at -1 and the budget dual only
 # modulates it slowly in both directions (their lr 0.05, clip 0.05 -> <= +-0.25% per
 # update; lambda bounds 1e-3..1e3). Original PPO-Lag + (d'') + late start.
-#   s1 / s2 -> lag_rsdr_dualcost_rate_late_s{1,2}
+#   s1 / s2 / s6 / s12 -> lag_rsdr_dualcost_rate_late_s{1,2,6,12}  (s6, s12: JOBS="6:0 12:0 6:1 12:1 6:2 12:2")
 cd /home/sonic/tjrjcf410/rsdr_mjwarp
 scripts/mps.sh start
 R=scripts/run_mjlab_cartpole.sh
