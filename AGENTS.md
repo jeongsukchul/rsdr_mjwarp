@@ -41,15 +41,18 @@ The plan is in `docs/PLAN.md`. Reports are in `docs/reports/phase*.md`, written 
   name).
 - **Resources per FR3 run (4096 envs):** 1 CPU core, about 2.7 GB RAM, about 2.6 GB GPU memory.
   Six runs per RTX 3090 under MPS: 2000 iterations take about 6 h, 5000 about 16 h.
-- **Tests:** `.venv/bin/pytest tests/unit -q`. There are 55 tests; they run on CPU or GPU.
+- **Tests:** `.venv/bin/pytest tests/unit -q`. There are 59 tests; they run on CPU or GPU.
 
 ## Analysis scripts (SafePickCube)
 - `scripts/safe_pick_trend.py <configs>`: per-checkpoint success, corner success, return, and
   drop CVaR.
-- `scripts/compare_safe.py --final-iter N --reference <udr config> --out docs/reports/<x>.json`:
+- `scripts/compare_safe.py --task pick --root runs/safe_pick_main --final-iter N --reference <udr config> --out docs/reports/<x>.json`:
   final metrics and cost tables. Configs are listed in the `CONFIGS` tuple.
 - `scripts/safe_pick_frontier_resid.py`: residuals against the UDR return-cost frontier
-  (phase3_safe.md §10.9).
+  (phase3_safe.md §10.9); use `--unshifted --require-three-seeds --out <json>` for the
+  measured same-length sweep. For checkpoint averages, match `--sweep-iters` and `--iters`.
+- `scripts/safe_pick_clip_diagnostics.py`: per-checkpoint q ESS/corner mass and sampled-mass,
+  beta, mixture entropy and clip-fraction diagnostics from TensorBoard.
 - `scripts/safe_pick_qeval.py`: metrics under each RSDR run's own final q.
-- Run outputs: `runs/safe_pick_main/<config>/<date>_<method>_s<seed>/`, containing
-  `eval/eval_<iter>.npz` (Sobol ξ 1024 × 4 eval seeds) and TensorBoard events.
+- Run outputs: `runs/safe_pick_main/<config>/<experiment>/<date>_<method>_s<seed>/`, containing
+  `eval/eval_<iter>.npz` (Sobol ξ 1024 × 8 eval seeds, batched 4 at a time) and TensorBoard events.

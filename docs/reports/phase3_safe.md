@@ -290,7 +290,9 @@ PPO-Lag의 λ는 학습 episode(전부 q에서 추첨)의 비용 평균으로 �
 - **IW는 효과를 줄임**: 제약을 uniform 기준으로 바꾸자 return 잔차 +16 → +8, CVaR10 +2.1 → +0.3(UDR과 구별 안 됨), drop CVaR10 +2.9 → +1.1, corner 성공 0.13 → 0.08. reward sampler의 q에서는 E_q[drop](평가 6.6–7.2)이 E_U[drop](4.9)보다 커서, IW 없는 제약이 오히려 "어려운 ξ에서의 비용"을 예산으로 묶고 있었음. IW로 그 압력이 uniform 평균으로 희석되며 정책이 UDR 쪽으로 돌아감(IW 가중치 ESS 0.5–0.9, 상한 10에 걸린 비율 < 0.1%라 추정 잡음 탓은 아님). 앞에서 세운 가설("E_q 제약이 sampler를 방해")은 cost sampler에는 맞지만 reward sampler에는 반대.
 - 정리: Safe pick에서 RSDR이 작동하려면 점수가 return을 봐야 함(cost / Lagrangian 점수는 실패). reward 점수 RSDR + 평균 PPO-Lag는 최악 ξ return과 corner 성공을 올리지만 최악 ξ 비용을 같이 올림. 두 꼬리를 함께 줄이려면 ξ별 제약이 필요함(§9).
 
-### 10.9 긴 학습 (5000 iteration; `runs/safe_pick_long.sh`, `scripts/safe_pick_trend.py`, `compare_safe.py --final-iter 5000 --reference lag_udr_long` → `phase3_safe_pick_long.json`)
+### 10.9 긴 학습 (5000 iteration; `runs/safe_pick_long.sh`, `scripts/safe_pick_trend.py`, `compare_safe.py --task pick --root runs/safe_pick_main --final-iter 5000 --reference lag_udr_long` → `phase3_safe_pick_long.json`)
+평가는 같은 Sobol ξ 1024개 × 평가 seed 8개(4개씩 동시), drop/table 예산 5/1이다. Long 비교 JSON에서 SafeReach 기본값이 잘못 쓰였던 corner·비용 표·예산 초과율을 `--task pick`으로 재산출하였다(아래 return·drop·corner 성공의 기존 집계와 일치).
+
 §10.8 reward 점수 RSDR(IW 없음)이 2000 iteration에서 corner 성공이 아직 오르는 중이었으므로 UDR과 함께 3 seed × 5000으로 다시 돌림(설정은 길이만 다름, 6 run 동시 MPS, run당 약 15.7 h).
 
 Corner 성공(질량 ≥ 4.17, 마찰 ≤ 0.75; seed 평균, 괄호는 seed별):

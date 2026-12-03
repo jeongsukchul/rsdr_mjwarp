@@ -140,6 +140,9 @@ def main():
   ap.add_argument("--final-iter", type=int, default=1000)
   ap.add_argument("--reference", default="lag_udr")
   ap.add_argument("--task", choices=tuple(TASKS), default="reach")
+  ap.add_argument("--configs", nargs="+", choices=CONFIGS, default=CONFIGS)
+  ap.add_argument("--require-three-seeds", action="store_true",
+                  help="require seeds 0, 1, 2 and the same evaluation grid, shape and cost names")
   ap.add_argument("--limits", type=float, nargs="+", default=None)
   ap.add_argument("--out", default="docs/reports/phase3_safe.json")
   args = ap.parse_args()
@@ -147,14 +150,31 @@ def main():
   TASK = TASKS[args.task]
   limits = tuple(args.limits) if args.limits else TASK["limits"]
   root = Path(args.root)
-  data = {c: load(root, c, args.final_iter) for c in CONFIGS}
+  if args.reference not in args.configs:
+    ap.error("--configs must include --reference")
+  data = {c: load(root, c, args.final_iter) for c in args.configs}
   ref = data[args.reference]
   if not ref:
     raise SystemExit(f"no finished runs for the reference config {args.reference}")
+  if args.task == "reach" and list(ref[0]["cost_names"]) == ["drop", "table_force"]:
+    ap.error("SafePickCube evaluation data requires --task pick (corner, bins and drop budget differ)")
+  if args.task == "pick" and list(ref[0]["cost_names"]) != ["drop", "table_force"]:
+    ap.error("--task pick requires SafePickCube drop/table_force evaluation data")
+  if args.require_three_seeds:
+    for c, runs in data.items():
+      if sorted(r["seed"] for r in runs) != [0, 1, 2]:
+        raise SystemExit(f"{c}: expected exactly seeds 0, 1, 2 with eval_{args.final_iter}")
+      for r in runs:
+        if not (np.array_equal(r["grid"], ref[0]["grid"])
+                and r["returns"].shape == ref[0]["returns"].shape
+                and r["costs"].shape == ref[0]["costs"].shape
+                and np.array_equal(r["cost_names"], ref[0]["cost_names"])):
+          raise SystemExit(f"{c} seed {r['seed']}: incompatible evaluation data")
   ref_total = np.mean([r["costs"].sum(-1).mean(0) for r in ref], axis=0)
   worst = np.argsort(ref_total)[-max(1, len(ref_total) // 10):]
   report = {"task": args.task, "final_iter": args.final_iter, "reference": args.reference, "worst_region_size": int(len(worst)),
-            "corner_size": int(TASK["corner"](ref[0]["grid"]).sum()), "limits": list(limits)}
+            "corner_size": int(TASK["corner"](ref[0]["grid"]).sum()), "limits": list(limits),
+            "eval_num_seeds": int(ref[0]["returns"].shape[0]), "eval_num_points": int(len(ref[0]["grid"]))}
   for c, runs in data.items():
     if not runs:
       continue
@@ -167,20 +187,20 @@ def main():
   Path(args.out).parent.mkdir(parents=True, exist_ok=True)
   with open(args.out, "w") as f:
     json.dump(report, f, indent=1)
-  first = next(c for c in CONFIGS if c in report)
+  first = next(c for c in args.configs if c in report)
   names = [k[len("cost_"):-len("_mean")] for k in report[first]["summary"] if k.startswith("cost_") and k.endswith("_mean") and k != "cost_total_mean"]
   cols = ("return_mean", "return_cvar10", "success_mean", "corner_success", "cost_total_mean", "cost_total_cvar10",
           "violation_any_mean", *(f"cost_{n}_{s}" for n in names for s in ("mean", "cvar10")), *(f"over_budget_{n}_mean" for n in names),
           "corner_cost_total", "split_half_r", "sampler_mass_in_corner", "sampler_ess_fraction")
   print("config".ljust(20) + " ".join(c[:14].rjust(15) for c in cols))
-  for c in CONFIGS:
+  for c in args.configs:
     if c not in report:
       continue
     s = report[c]["summary"]
     print(c.ljust(20) + " ".join((f"{s[k]['mean']:.3f}±{s[k]['std']:.3f}" if k in s else "-").rjust(15) for k in cols))
   (rd, re), (cd, ce) = TASK["rows"], TASK["cols"]
   print(f"cost tables: rows xi[{rd}] bins {re}, cols xi[{cd}] bins {ce}")
-  for c in CONFIGS:
+  for c in args.configs:
     if c in report:
       print(c, {k: v for k, v in report[c].items() if k.startswith("cost_table_")})
 
