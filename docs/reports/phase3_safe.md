@@ -337,7 +337,41 @@ Corner 성공(질량 ≥ 4.17, 마찰 ≤ 0.75; seed 평균, 괄호는 seed별):
 - 그래서 **corner 성공은 UDR과 같거나 낮음**(0.025, 0.007). scale 1의 이득은 성공·drop 쪽: drop 평균 3.1(예산 5보다 한참 아래 — E_q 제약이 가벼운 쪽 q에 걸리기 때문), 같은 drop 기준 UDR 직선보다 성공 +0.10, drop 꼬리 −3.6, return 평균은 직선 위(−1.1, seed 편차 안). 대신 return CVaR10 −4.6.
 - scale 6은 seed 2 붕괴 때문에 평균이 나쁨(return 잔차 −56). 나머지 두 seed도 return −9 – −11, corner 0.01.
 - 정리: cost 점수 sampler는 길게 학습해도 취약 영역(corner)을 찾지 못함. 비용 꼬리를 줄이는 효과는 reward 점수 sampler(−6.2)보다 작음(−3.6). Safe-RSDR의 sampler 점수로는 reward 점수가 낫다는 §10.8 결론 유지.
-- 진행 중: scale 6/12에 `cost_score_clip 1.0`(점수를 budget에서 자름, dual은 원래 비용) — `runs/safe_pick_clip.sh`, 2000 iteration, 붕괴(ESS 1)가 사라지는지 확인.
+- scale 6/12의 예산 clip 실험 결과는 §10.10 참조.
+
+### 10.10 cost 점수의 예산 clip (2000 iteration)
+
+runs/safe_pick_clip.sh: scale 6/12, clip 1.0과 동일 길이의 기존 비clip 설정을 각 3 학습 seed로 비교. 정규화된 episode 비용 rate의 log target 입력만 예산에서 자르고 β dual에는 자르지 않은 비용을 사용하였다. 평가 및 잔차는 같은 Sobol ξ 1024개 × 평가 seed 8개, drop/table 평가 예산 5/1이다. ±는 학습 seed 간 표준편차이다.
+
+| 설정 | return 평균 | return CVaR10 | 성공 | corner 성공 | drop 평균 | drop CVaR10 |
+|---|---|---|---|---|---|---|
+| UDR 5 | 219.7±4.0 | 137.4±1.3 | 0.710±0.026 | 0.038±0.015 | 5.51±0.09 | 14.22±0.56 |
+| scale 6 | 177.9±3.3 | 126.4±1.0 | 0.465±0.028 | 0.006±0.002 | 2.56±0.41 | 9.27±1.32 |
+| scale 6 + clip | 176.9±1.2 | 126.4±1.2 | 0.491±0.008 | 0.009±0.005 | 2.59±0.34 | 8.79±0.07 |
+| scale 12 | 181.3±7.5 | 123.3±0.4 | 0.482±0.061 | 0.003±0.003 | 2.67±0.57 | 9.62±1.50 |
+| scale 12 + clip | 174.8±22.7 | 123.8±1.4 | 0.401±0.242 | 0.003±0.002 | 3.85±1.30 | 11.55±2.27 |
+
+§10.5와 같은 2000 iteration UDR 3예산 × 3 seed 실측 OLS 직선(평균 drop 관측 범위 1.67–5.61). 아래 잔차는 같은 uniform 평균 drop에서 비교하며, 범위 밖 seed는 외삽이다.
+
+| 평가 iteration | 설정 | return 잔차 | return CVaR10 잔차 | 성공 잔차 | corner 잔차 | drop CVaR10 잔차 | UDR 범위 안 seed |
+|---|---|---|---|---|---|---|---|
+| 2000 | scale 6 | -2.3±2.0 | -6.6±0.5 | +0.010±0.017 | -0.003±0.002 | +2.32±0.42 | 3/3 |
+| 2000 | scale 6 + clip | -3.6±5.3 | -6.6±0.8 | +0.033±0.024 | +0.000±0.002 | +1.78±0.82 | 3/3 |
+| 2000 | scale 12 | -0.2±9.6 | -9.9±1.1 | +0.018±0.073 | -0.007±0.006 | +2.42±0.25 | 3/3 |
+| 2000 | scale 12 + clip | -22.0±39.1 | -11.1±0.5 | -0.171±0.360 | -0.016±0.014 | +1.69±0.76 | 2/3 |
+
+| 설정 | sampler 시작 iteration (seed별) | 최종 q grid ESS (seed별) | q corner 질량 | 학습 mass 평균 (마지막 250, seed별) | mass 범위폭 최소 (마지막 250, seed별) | 마지막 weight entropy | 마지막 β | clip 비율 평균 (마지막 250) |
+|---|---|---|---|---|---|---|---|---|
+| scale 6 | 450 / 475 / 475 | 229.1 / 198.3 / 308.9 | 0.000±0.000 | 1.25 / 1.31 / 2.21 | 2.866 / 3.344 / 3.035 | 2.026 / 0.000 / 0.000 | -1.029 / -1.024 / -0.984 | – / – / – |
+| scale 6 + clip | 400 / 1788 / 463 | 327.2 / 380.5 / 419.8 | 0.005±0.003 | 1.61 / 2.68 / 1.62 | 4.264 / 2.265 / 5.446 | 0.000 / 1.909 / 2.838 | -1.146 / -0.961 / -1.001 | 0.439 / 0.181 / 0.411 |
+| scale 12 | 325 / 438 / 338 | 220.5 / 136.4 / 1.0 | 0.001±0.001 | 1.56 / 1.51 / 0.74 | 1.663 / 2.075 / 0.000 | 0.635 / 0.006 / 0.000 | -1.072 / -1.026 / -1.073 | – / – / – |
+| scale 12 + clip | 413 / 600 / 413 | 243.4 / 249.7 / 3.1 | 0.001±0.001 | 1.39 / 1.21 / 3.99 | 3.564 / 4.250 / 0.020 | 2.594 / 2.809 / 0.031 | -1.123 / -1.048 / -1.086 | 0.409 / 0.422 / 0.219 |
+
+- **붕괴 확인:** q grid ESS ≤ 2인 checkpoint가 한 번이라도 있었던 seed 수와, 마지막 250 iteration 중 90% 이상에서 실제 학습 mass 범위폭 ≤ 0.01인 seed 수를 구분하였다. weight entropy 0은 GMM 성분 하나를 뜻할 뿐 물성 한 점의 증거는 아니며, 좁은 q는 고정 Sobol grid가 제대로 포착하지 못할 수 있다.
+- **scale 6:** grid 집중 0/3 → 0/3, 좁은 학습 mass 0/3 → 0/3. clip에서는 위 두 기준의 집중이 관측되지 않았다(관측 checkpoint 및 마지막 학습 구간에 한함). q corner 질량 0.000 → 0.005 (uniform 0.110). 평균상 여전히 uniform 이하의 corner 질량이다. clip 후 corner 성공 변화 +0.003 (seed별 -0.003 / +0.012 / +0.001), drop CVaR10 잔차 변화 -0.54 (seed별 -0.49 / -1.44 / +0.31). 두 정책 지표의 동시 개선은 세 seed에서 일관되지 않는다.
+- **scale 12:** grid 집중 1/3 → 0/3, 좁은 학습 mass 0/3 → 0/3. clip에서는 위 두 기준의 집중이 관측되지 않았다(관측 checkpoint 및 마지막 학습 구간에 한함). q corner 질량 0.001 → 0.001 (uniform 0.110). 평균상 여전히 uniform 이하의 corner 질량이다. clip 후 corner 성공 변화 +0.001 (seed별 -0.001 / +0.003 / +0.000), drop CVaR10 잔차 변화 -0.73 (seed별 +0.38 / -0.57 / -2.02). 두 정책 지표의 동시 개선은 세 seed에서 일관되지 않는다.
+- 해석: ESS 회복 자체와 어려운 ξ에서의 정책 개선은 별개이다. corner 질량의 uniform 대비 크기와 corner 성공·drop 꼬리 잔차를 함께 보아야 하며, 3 seed 및 선형근사 범위 밖 비교로 우월성을 단정하지 않는다.
+근거: scripts/compare_safe.py --task pick --root runs/safe_pick_main --final-iter 2000, scripts/safe_pick_clip_diagnostics.py, scripts/safe_pick_frontier_resid.py --iters 2000 --sweep-iter 2000 --unshifted → phase3_safe_pick_clip.json, phase3_safe_pick_clip_diagnostics.json, phase3_safe_pick_clip_frontier.json (anchored 대조: phase3_safe_pick_clip_frontier_anchored.json).
 
 ## 9. 남은 일
 - **ξ가 비용을 좌우하는 태스크**(Safe-RSDR 판정에 필요). 학습 전에 기존 정책으로 split-half 신뢰도와 ξ–비용 상관을 먼저 재서(수 분) 통과한 설계만 본 실험. 후보:
