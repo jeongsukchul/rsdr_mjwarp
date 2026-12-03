@@ -82,6 +82,10 @@ class RsdrCfg:
   # beta in the RSDR sign (cost_beta_init < 0, log target beta * scale * (-C / budget)).
   # Suggested with it: cost_violation_clip 0.5, cost_dual_lr 0.1.
   cost_normalize: bool = False
+  # cost_score_clip (not in gym-f1): cap the episode cost score in the sampler's log target at
+  # cost_score_clip * budget (1.0: all over-budget episodes weigh the same; bounds the target
+  # density ratio by exp(|beta| * cost_score_scale * clip)). The dual uses the unclipped cost.
+  cost_score_clip: float | None = None
   dual_lambda_min: float = 1e-3
   dual_lambda_max: float = 1e3
   # Delayed start (not in the reference): uniform DR until both hold, then `sampler`

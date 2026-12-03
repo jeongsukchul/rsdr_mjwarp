@@ -54,6 +54,7 @@ def _make_sampler(cfg: RsdrCfg, domain, episode_length: int | None = None):
         score_scale=cfg.cost_score_scale, dual_lr=cfg.cost_dual_lr, dual_update=cfg.cost_dual_update,
         ema_decay=cfg.cost_dual_ema_decay, violation_clip=cfg.cost_violation_clip,
         lambda_min=cfg.dual_lambda_min, lambda_max=cfg.dual_lambda_max, normalize=cfg.cost_normalize,
+        score_clip=cfg.cost_score_clip,
       )
     if cfg.sampler == "gmmvi_kl":
       return DualBetaGMMVI(

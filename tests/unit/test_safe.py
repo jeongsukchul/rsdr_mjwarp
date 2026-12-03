@@ -252,3 +252,36 @@ def test_importance_weighted_constraint_recovers_uniform_mean():
   alg._w_step = None
   alg._record_costs({"cost": cost}, torch.ones(n))
   assert abs(float(alg._take_finished()[0]) - 8.0) < 0.15
+
+
+def test_dual_beta_gmmvi_score_clip_caps_target_not_dual():
+  import math
+
+  import pytest
+  import torch
+
+  from rsdr_mjwarp.domain import BoxDomain
+  from rsdr_mjwarp.samplers.base import DualBetaGMMVI
+
+  dom = BoxDomain(names=("a", "b"), low=(0.0, 0.0), high=(1.0, 1.0), nominal=(0.5, 0.5))
+  s = DualBetaGMMVI(dom, seed=0, mode="cost", initial_beta=-2.0, budget=2.0, score_scale=3.0, normalize=True,
+                    dual_lr=0.1, violation_clip=0.5, score_clip=1.0)
+  seen = {}
+  inner = s.gmmvi.update
+
+  def spy(xi, target, aux, **kw):
+    seen["target"] = target.clone()
+    return inner(xi, target, aux, **kw)
+
+  s.gmmvi.update = spy
+  xi, aux = s.sample(4)
+  raw = torch.tensor([1.0, 2.0, 4.0, 8.0])  # budget 2 -> C~ = 0.5, 1, 2, 4
+  info = s.update(xi, raw, aux)
+  # target = |beta| * scale * min(C~, 1) = 6 * (0.5, 1, 1, 1)
+  assert torch.allclose(seen["target"].cpu().float(), torch.tensor([3.0, 6.0, 6.0, 6.0]))
+  assert info["sampler/cost_score_clipped_fraction"] == 0.5
+  # The dual sees the unclipped mean C~ = 1.875: ema 0.5 * 1 + 0.5 * 1.875 = 1.4375.
+  assert math.isclose(info["sampler/cost_value"], 1.875, rel_tol=1e-6)
+  assert math.isclose(info["sampler/cost_budget_violation"], 0.4375, rel_tol=1e-6)
+  with pytest.raises(ValueError):
+    DualBetaGMMVI(dom, mode="reward", initial_beta=-1.0, budget=0.1, score_clip=1.0)

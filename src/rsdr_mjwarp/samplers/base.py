@@ -110,13 +110,19 @@ class DualBetaGMMVI(RiskSensitiveGMMVI):
   RSDR sign convention: beta = -1/lambda < 0 on J = -C~, i.e. log target = beta * score_scale
   * J = |beta| * score_scale * C~ (the same high-cost search). Logged betas are then negative;
   sampler/cost_effective_raw_beta_used = beta * score_scale / budget (per raw cost unit).
+
+  score_clip (cost mode, not in gym-f1): the score entering the log target is capped at
+  score_clip * budget (score_clip = 1: every episode at or over the budget counts the same),
+  so the target density ratio is bounded by exp(|beta| * score_scale * score_clip) and the
+  GMM cannot collapse onto the single highest-cost xi. The dual still uses the unclipped
+  mean cost (the constraint keeps its meaning). Logged: sampler/cost_score_clipped_fraction.
   """
 
   def __init__(
     self, domain: BoxDomain, cfg: GMMVIConfig | None = None, seed: int = 0, *, mode: str = "cost",
     initial_beta: float = 1.0, budget: float = 0.0, score_scale: float = 20.0, dual_lr: float = 0.05,
     dual_update: str = "log", ema_decay: float = 0.5, violation_clip: float | None = 0.05,
-    lambda_min: float = 1e-3, lambda_max: float = 1e3, normalize: bool = False,
+    lambda_min: float = 1e-3, lambda_max: float = 1e3, normalize: bool = False, score_clip: float | None = None,
   ):
     if mode not in ("cost", "reward"):
       raise ValueError(f"mode must be 'cost' or 'reward', got {mode!r}")
@@ -124,6 +130,8 @@ class DualBetaGMMVI(RiskSensitiveGMMVI):
       raise ValueError("normalize needs mode='cost' and a positive budget")
     if (mode == "cost" and not normalize) != (initial_beta > 0):
       raise ValueError(f"{mode} sampler needs beta {'> 0' if mode == 'cost' else '< 0'}, got {initial_beta}")
+    if score_clip is not None and (mode != "cost" or budget <= 0 or score_clip <= 0):
+      raise ValueError("score_clip needs mode='cost', a positive budget and a positive clip")
     if dual_update not in ("linear", "log"):
       raise ValueError("dual_update must be 'linear' or 'log'")
     if not 0.0 <= ema_decay < 1.0 or budget < 0 or not 0 < lambda_min < lambda_max:
@@ -133,6 +141,7 @@ class DualBetaGMMVI(RiskSensitiveGMMVI):
     self.dual_lr, self.dual_update, self.ema_decay, self.violation_clip = dual_lr, dual_update, ema_decay, violation_clip
     self.lambda_min, self.lambda_max = lambda_min, lambda_max
     self.normalize = normalize
+    self.score_clip = score_clip
     # Normalized: score and dual in budget units (budget -> 1).
     self.norm = budget if normalize else 1.0
     self.dual = abs(1.0 / initial_beta)
@@ -145,8 +154,11 @@ class DualBetaGMMVI(RiskSensitiveGMMVI):
     scores = scores.to(self.gmmvi.device, self.gmmvi.dtype) / self.norm
     beta_used = self._beta(self.dual)
     scale = self.score_scale if self.mode == "cost" else 1.0
+    s = scores
+    if self.score_clip is not None:  # cap at score_clip * budget (in the score's units)
+      s = torch.clamp(scores, max=self.score_clip * self.budget / self.norm)
     # Normalized: beta < 0 on J = -C~ (same target as +|beta| on C~).
-    target = beta_used * scale * (-scores if self.normalize else scores)
+    target = beta_used * scale * (-s if self.normalize else s)
     info = self.gmmvi.update(xi, target, aux, gen_index=gen_index, snapshots=snapshots)
     value = float(scores.mean()) if self.mode == "cost" else info["gmm/kl_to_uniform"]
     self.ema = self.ema_decay * self.ema + (1.0 - self.ema_decay) * value
@@ -176,6 +188,8 @@ class DualBetaGMMVI(RiskSensitiveGMMVI):
     })
     if m == "cost":
       info["sampler/cost_effective_raw_beta_used"] = beta_used * scale / self.norm
+      if self.score_clip is not None:
+        info["sampler/cost_score_clipped_fraction"] = float((scores > self.score_clip * self.budget / self.norm).float().mean())
     return info
 
   def state_dict(self) -> dict:
