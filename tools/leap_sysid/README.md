@@ -38,7 +38,7 @@ results의 분석 파일은 재실행 시 갱신된다. 별도 실측은 new_log
 
 ## 영점 유지 진단
 
-[zero_hold.py](hardware/zero_hold.py) 상단의 `Limits`는 수치 기준, `Checks`는 16개 진단 중단 스위치다. 기본값은 모두 True다. `CHECKS = Checks(tracking_error=False)`처럼 지정하면 영점 추종 오차에 의한 진단 중단만 건너뛴다. 이동량과 내부 궤적 등 나머지 조건은 그대로 적용된다. 파일에 Python의 True 또는 False를 사용한다.
+[zero_hold.py](hardware/zero_hold.py) 상단의 `Limits`는 수치 기준, `Checks`는 8개 진단 중단 스위치다. 기본값은 모두 True다. `CHECKS = Checks(profile_travel=False)`처럼 지정하면 내부 목표 궤적이 영점에서 벗어났을 때의 진단 중단을 건너뛴다. 파일에 Python의 True 또는 False를 사용한다.
 
 아래 명령은 tools/leap_sysid에서 실행한다.
 
@@ -61,7 +61,7 @@ python hardware/zero_hold.py --id all --check --port /dev/ttyUSB0
 python hardware/test_zero_hold.py
 ```
 
-모든 관절이 보정 영점에서 ±2틱 안에 정지해 있어야 한다. ID 13은 현재 회전수에 가장 가까운 4096의 배수, 나머지는 2048틱이다. 시작 범위 밖의 축은 ID별 오차로 표시한다. 멀리 있는 관절을 자동으로 영점까지 이동시키지 않는다.
+토크 활성화 직후 실제 위치가 보정 영점에서 ±2틱을 벗어나면 최종 영점 목표를 보내기 전에 중단한다. ID 13은 현재 회전수에 가장 가까운 4096의 배수, 나머지는 2048틱이다. 시작 범위 밖의 축은 ID별 오차로 표시한다. 멀리 있는 관절을 자동으로 영점까지 이동시키지 않는다.
 
 실기 모드는 `--check` 대신 `--arm`과 대화형 확인 `HOLD-all`이 필요하다. 현재 16축 구동은 모의 시험만 마쳤다. 개별 관절에서 설정과 영점을 검증하고, 16축 동시 부하에 대한 전원 용량, 전체 이동 경로, 독립 전원 차단 수단을 확인한 뒤 손과 물체를 치운 상태에서만 사용한다. 한 축 시험에 쓰인 PD 값이 모든 축에서 검증된 것은 아니다.
 

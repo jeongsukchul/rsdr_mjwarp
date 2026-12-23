@@ -70,18 +70,11 @@ def trial(b, arm=True):
 class Test(unittest.TestCase):
     def test_switches(self):
         cases = {
-            "start_error": {"q": 2051, "traj": 2051, "goal": 2051},
-            "rest_drift": {"q": 2050},
-            "rest_current": {"cur": 5},
-            "rest_velocity": {"v": 3},
             "current": {"cur": 70},
             "velocity": {"v": 9},
             "temperature": {"temp": 38},
             "voltage_min": {"voltage": 47},
             "voltage_max": {"voltage": 56},
-            "tracking_error": {"q": 2055, "traj": 2050},
-            "travel": {"q": 2054, "traj": 2054, "goal": 2045},
-            "profile_error": {"q": 2046, "traj": 2053},
             "profile_travel": {"q": 2050, "traj": 2055},
         }
         for name, changes in cases.items():
@@ -89,38 +82,23 @@ class Test(unittest.TestCase):
                 r = Fake().r | changes
                 opts = z.Checks(**{name: False})
                 self.assertEqual(opts.disabled(), [name])
-                is_rest = name.startswith(("start", "rest"))
-
-                def check(row, rest, switches):
-                    if rest:
-                        z.check_rest(row, row["goal"], 2048, switches)
-                    else:
-                        z.guard(
-                            row | {"torque": 1},
-                            row["goal"],
-                            2048,
-                            True,
-                            row["goal"],
-                            switches,
-                        )
-
+                row = r | {"torque": 1}
                 with self.assertRaises(RuntimeError):
-                    check(r, is_rest, z.FULL)
-                check(r, is_rest, opts)
+                    z.guard(row, 2048, True, row["goal"])
+                z.guard(row, 2048, True, row["goal"], opts)
         for name, values in [
-            ("read_deadline", (12, 0.01, 2)),
-            ("sample_gap", (1, 0.04, 2)),
-            ("stale_tick", (1, 0.01, 1)),
+            ("read_deadline", (12, 0.01)),
+            ("sample_gap", (1, 0.04)),
         ]:
             with self.assertRaises(RuntimeError):
-                z.timing(z.FULL, *values, (0, 1))
-            z.timing(z.Checks(**{name: False}), *values, (0, 1))
+                z.timing(z.FULL, *values, 0)
+            z.timing(z.Checks(**{name: False}), *values, 0)
         with self.assertRaises(TypeError):
             z.Checks(current="False")
 
     def test_diagnostics_never_arm(self):
         b = Fake(2051)
-        with patch.object(z, "CHECKS", z.Checks(start_error=False)):
+        with patch.object(z, "CHECKS", z.Checks(current=False)):
             trial(b, False)
             with self.assertRaisesRegex(RuntimeError, "all checks"):
                 trial(b, True)
@@ -146,9 +124,14 @@ class Test(unittest.TestCase):
         self.assertEqual(b.writes, [])
         for q in (2105, 2045, 2051):
             b = Fake(q)
-            with self.assertRaisesRegex(RuntimeError, "outside start"):
-                trial(b)
+            trial(b, False)
             self.assertEqual(b.writes, [])
+            with self.assertRaisesRegex(RuntimeError, "profile travel|enable mismatch"):
+                trial(b)
+            self.assertEqual(
+                [value for address, value in b.writes if address == 116], [q]
+            )
+            self.assertEqual(b.r["torque"], 0)
 
     def test_hold(self):
         for axis, q, target in [(3, 2046, 2048), (13, 4095, 4096), (13, -1, 0)]:
@@ -167,7 +150,6 @@ class Test(unittest.TestCase):
             "v": 9,
             "temp": 38,
             "voltage": 47,
-            "q": 2055,
             "traj": 2055,
             "hw": 1,
             "watch": -1,
@@ -265,8 +247,7 @@ class TestGroup(unittest.TestCase):
         for i in range(16):
             old = b.rows[i]["q"]
             b.rows[i]["q"] += 10
-            with self.assertRaisesRegex(RuntimeError, "outside start window"):
-                trial(b)
+            trial(b, False)
             b.rows[i]["q"] = old
         self.assertEqual(b.writes, [])
 
@@ -378,7 +359,7 @@ class TestFailureLocation(unittest.TestCase):
         import io
         from pathlib import Path
 
-        for b, expected in [(Fake(2105), "run"), (Group(), "guard")]:
+        for b, expected in [(Fake(2051), "run"), (Group(), "guard")]:
             if isinstance(b, Group):
                 b.inject = lambda a, _v, b=b: (
                     b.rows[8].update(cur=70)

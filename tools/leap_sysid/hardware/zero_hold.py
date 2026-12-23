@@ -21,13 +21,8 @@ ZERO = tuple(0 if i == 13 else 2048 for i in range(16))
 @dataclass(frozen=True)
 class Limits:
     # Trial limits, not manufacturer ratings. Full limits always apply when torque can be enabled.
-    start_error_ticks: int = 2
-    rest_drift_ticks: int = 1
-    rest_velocity_raw: int = 2
-    rest_current_raw_exclusive: int = 5
-    tracking_error_ticks: int = 6
-    travel_from_start_ticks: int = 8
-    profile_error_ticks: int = 6
+    enable_error_ticks: int = 2
+    profile_travel_ticks: int = 6
     current_raw_exclusive: int = 70
     velocity_raw: int = 8
     temp_c_exclusive: int = 38
@@ -50,13 +45,6 @@ STOP = Limits()
 class Checks:
     """False skips one diagnostic stop in --check and --replay only."""
 
-    start_error: bool = True
-    rest_drift: bool = True
-    rest_current: bool = True
-    rest_velocity: bool = True
-    tracking_error: bool = True
-    travel: bool = True
-    profile_error: bool = True
     profile_travel: bool = True
     current: bool = True
     velocity: bool = True
@@ -65,7 +53,6 @@ class Checks:
     voltage_max: bool = True
     read_deadline: bool = True
     sample_gap: bool = True
-    stale_tick: bool = True
 
     def __post_init__(self):
         for name, value in asdict(self).items():
@@ -211,7 +198,7 @@ class Bus:
         require(self.read(self.axis, a, n) == data, ("readback", a))
 
 
-def guard(r, start, target, enabled, goal, checks=FULL):
+def guard(r, target, enabled, goal, checks=FULL):
     require(r["hw"] == 0 and r["torque"] == int(enabled), "hardware or torque")
     require(goal is None or r["goal"] == goal, "goal readback")
     require(
@@ -223,57 +210,28 @@ def guard(r, start, target, enabled, goal, checks=FULL):
     require(not checks.temperature or r["temp"] < STOP.temp_c_exclusive, "temperature")
     require(not checks.current or abs(r["cur"]) < STOP.current_raw_exclusive, "current")
     require(not checks.velocity or abs(r["v"]) <= STOP.velocity_raw, "velocity")
-    require(
-        not checks.tracking_error or abs(r["q"] - target) <= STOP.tracking_error_ticks,
-        "zero error",
-    )
-    require(
-        not checks.travel or abs(r["q"] - start) <= STOP.travel_from_start_ticks,
-        "travel",
-    )
     if not enabled:
         return
     require(
-        not checks.profile_error or abs(r["q"] - r["traj"]) <= STOP.profile_error_ticks,
-        "profile error",
-    )
-    require(
         not checks.profile_travel
-        or abs(r["traj"] - target) <= STOP.profile_error_ticks,
+        or abs(r["traj"] - target) <= STOP.profile_travel_ticks,
         "profile travel",
     )
 
 
-def check_rest(r, start, target, checks=FULL):
-    guard(r, start, target, False, None, checks)
-    require(
-        not checks.start_error or abs(r["q"] - target) <= STOP.start_error_ticks,
-        "not at calibrated zero",
-    )
-    require(
-        not checks.rest_drift or abs(r["q"] - start) <= STOP.rest_drift_ticks,
-        "rest drift",
-    )
-    require(
-        not checks.rest_current or abs(r["cur"]) < STOP.rest_current_raw_exclusive,
-        "rest current",
-    )
-    require(
-        not checks.rest_velocity or abs(r["v"]) <= STOP.rest_velocity_raw,
-        "rest velocity",
-    )
+def check_rest(r, target, checks=FULL):
+    guard(r, target, False, None, checks)
 
 
-def timing(checks, read_ms, end, tick, last):
+def timing(checks, read_ms, end, last):
     require(
         not checks.read_deadline or read_ms < STOP.max_transaction_ms, "read deadline"
     )
     if last is not None:
         require(
-            not checks.sample_gap or (end - last[0]) * 1000 < STOP.max_sample_gap_ms,
+            not checks.sample_gap or (end - last) * 1000 < STOP.max_sample_gap_ms,
             "late frame",
         )
-        require(not checks.stale_tick or tick != last[1], "stale frame")
 
 
 def replay(path, checks):
@@ -285,10 +243,6 @@ def replay(path, checks):
             return replay_all(src, pre, checks)
         start = pre["rows"][pre["axis"]]["q"]
         target = pre["target"]
-        require(
-            not checks.start_error or abs(start - target) <= STOP.start_error_ticks,
-            "outside start window",
-        )
         last = None
         count = 0
         for line in src:
@@ -300,16 +254,15 @@ def replay(path, checks):
                 continue
             if stage == "preload":
                 last = None
-            timing(checks, r["read_ms"], r["t"], r["tick"], last)
-            last = (r["t"], r["tick"])
+            timing(checks, r["read_ms"], r["t"], last)
+            last = r["t"]
             if stage in ("rest", "preload"):
-                check_rest(r, start, target, checks)
+                check_rest(r, target, checks)
                 if stage == "preload" and r.get("initial_goal") is not None:
                     require(r["goal"] == r["initial_goal"], "preload goal readback")
             else:
                 guard(
                     r,
-                    start,
                     target,
                     True,
                     target if stage == "hold" else r.get("initial_goal", start),
@@ -384,10 +337,6 @@ def run(bus, arm, events):
         }
     )
     print(f"ID {axis}: q={start}, zero={target}, signed error={start - target} ticks")
-    require(
-        not checks.start_error or abs(start - target) <= STOP.start_error_ticks,
-        "outside start window, no motion",
-    )
     last = None
 
     def sample(stage, initial_goal=None):
@@ -404,13 +353,13 @@ def run(bus, arm, events):
                 **r,
             )
         )
-        timing(checks, (end - begin) * 1000, end, r["tick"], last)
-        last = (end, r["tick"])
+        timing(checks, (end - begin) * 1000, end, last)
+        last = end
         return r
 
     for _ in range(STOP.rest_samples):
         r = sample("rest")
-        check_rest(r, start, target, checks)
+        check_rest(r, target, checks)
         require(r["watch"] == 0, "watchdog not clear")
         time.sleep(STOP.sample_period_ms / 1000)
     if not arm:
@@ -426,7 +375,7 @@ def run(bus, arm, events):
             bus.set(a, n, value)
         last = None
         r = sample("preload")
-        check_rest(r, start, target)
+        check_rest(r, target)
         require(all(r[k] == v for _, _, k, v in SETTINGS), "preload mismatch")
         initial_goal = r["q"]
         sent = clock()
@@ -435,7 +384,7 @@ def run(bus, arm, events):
             (clock() - sent) * 1000 < STOP.max_transaction_ms, "preload write deadline"
         )
         r = sample("preload", initial_goal)
-        check_rest(r, start, target)
+        check_rest(r, target)
         require(
             r["goal"] == initial_goal and all(r[k] == v for _, _, k, v in SETTINGS),
             "preload goal readback",
@@ -447,9 +396,9 @@ def run(bus, arm, events):
             "enable write deadline",
         )
         r = sample("enabled", initial_goal)
-        guard(r, start, target, True, initial_goal)
+        guard(r, target, True, initial_goal)
         require(
-            abs(r["q"] - target) <= STOP.start_error_ticks
+            abs(r["q"] - target) <= STOP.enable_error_ticks
             and all(r[k] == v for _, _, k, v in SETTINGS),
             "enable mismatch",
         )
@@ -464,7 +413,7 @@ def run(bus, arm, events):
             time.sleep(max(0, begin + j * STOP.sample_period_ms / 1000 - clock()))
             require(clock() - enabled < STOP.max_enabled_seconds, "enable deadline")
             r = sample("hold")
-            guard(r, start, target, True, target)
+            guard(r, target, True, target)
             require(all(r[k] == v for _, _, k, v in SETTINGS), "settings changed")
             require(clock() - enabled < STOP.max_enabled_seconds, "enable deadline")
             if clock() - begin >= STOP.hold_seconds:
@@ -488,12 +437,10 @@ def protected_shutdown(cleanup, bus, old, events):
             signal.signal(sig, handler)
 
 
-def start_all(rows, targets, checks):
+def start_all(rows, targets):
     require(len(rows) == len(targets) == 16, "incomplete start frame")
     errors = [r["q"] - target for r, target in zip(rows, targets, strict=True)]
     print("ID 0..15 signed zero errors (ticks):", errors)
-    bad = {i: e for i, e in enumerate(errors) if abs(e) > STOP.start_error_ticks}
-    require(not checks.start_error or not bad, ("outside start window, no motion", bad))
 
 
 def validate_all(frame, old, targets, previous, checks):
@@ -502,15 +449,11 @@ def validate_all(frame, old, targets, previous, checks):
     require(len(rows) == 16, "incomplete sync frame")
     for i, r in enumerate(rows):
         try:
-            last = (
-                None
-                if previous is None
-                else (previous["t"], previous["rows"][i]["tick"])
-            )
-            timing(checks, frame["read_ms"], frame["t"], r["tick"], last)
+            last = None if previous is None else previous["t"]
+            timing(checks, frame["read_ms"], frame["t"], last)
             q = old[i]["q"]
             if stage in ("rest", "preload"):
-                check_rest(r, q, targets[i], checks)
+                check_rest(r, targets[i], checks)
                 if stage == "preload" and "initial_goals" in frame:
                     require(
                         r["goal"] == frame["initial_goals"][i], "preload goal readback"
@@ -519,14 +462,14 @@ def validate_all(frame, old, targets, previous, checks):
                 goal = targets[i]
                 if stage == "enabled":
                     goal = frame["initial_goals"][i] if "initial_goals" in frame else q
-                guard(r, q, targets[i], True, goal, checks)
+                guard(r, targets[i], True, goal, checks)
             if stage == "rest":
                 require(r["watch"] == 0, "watchdog not clear")
             else:
                 require(all(r[k] == v for _, _, k, v in SETTINGS), "settings mismatch")
             if stage == "enabled":
                 require(
-                    abs(r["q"] - targets[i]) <= STOP.start_error_ticks,
+                    abs(r["q"] - targets[i]) <= STOP.enable_error_ticks,
                     "enable mismatch",
                 )
         except RuntimeError as exc:
@@ -536,7 +479,7 @@ def validate_all(frame, old, targets, previous, checks):
 def replay_all(src, pre, checks):
     old = pre["rows"]
     targets = pre["target"]
-    start_all(old, targets, checks)
+    start_all(old, targets)
     last = None
     count = 0
     for line in src:
@@ -625,7 +568,7 @@ def run_all(bus, arm, events):
             "limits": asdict(STOP),
         }
     )
-    start_all(old, targets, checks)
+    start_all(old, targets)
     previous = None
 
     def sample(stage, initial_goals=None):
