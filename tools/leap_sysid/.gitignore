@@ -1,0 +1,13 @@
+# Local captures, models and reference snapshots stay private.
+*
+!/.gitignore
+!/README.md
+!/*.py
+!/requirements.txt
+!/calibration/
+!/hardware/
+!/sim/
+!/calibration/*.py
+!/hardware/*.py
+!/hardware/requirements.txt
+!/sim/*.py
