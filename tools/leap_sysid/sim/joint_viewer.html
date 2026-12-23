@@ -1,0 +1,544 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>LEAP Hand 관절 범위 뷰어</title>
+  <style>
+    :root { color-scheme:light; --page:#f2f5f9; --panel:#fff; --ink:#17263b; --muted:#516981;
+      --border:#dbe4ef; --blue:#185ac6; --soft:#e7efff; --teal:#077e76; --amber:#a25412; --red:#b5293c }
+    * { box-sizing:border-box }
+    body { margin:0; background:var(--page); color:var(--ink); font:14px/1.45 system-ui,"Noto Sans KR",sans-serif }
+    main { max-width:1320px; margin:auto; padding:32px 28px 38px }
+    h1,h2,h3,p { margin:0 }
+    h1 { font-size:clamp(24px,3vw,34px); letter-spacing:-.035em }
+    h2 { font-size:17px; letter-spacing:-.02em }
+    h3 { font-size:12px; color:var(--muted) }
+    header { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin-bottom:22px }
+    header p,.subtle { color:var(--muted); font-size:12px; margin-top:4px }
+    .layout { display:grid; grid-template-columns:minmax(0,1.55fr) minmax(0,1fr); align-items:start; gap:16px }
+    .panel { background:var(--panel); border:1px solid var(--border); border-radius:14px; overflow:hidden }
+    .pad { padding:16px }
+    .stack { display:grid; gap:14px; min-width:0 }
+    .bar { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap }
+    .buttons { display:flex; gap:6px; align-items:center; flex-wrap:wrap }
+    button,input { font:inherit; color:inherit }
+    button { border:1px solid var(--border); border-radius:7px; background:var(--panel); padding:7px 10px; min-height:34px; cursor:pointer; font-weight:600; font-size:12px }
+    button:hover { border-color:#97adca; background:#f4f7fb }
+    button.primary { background:var(--blue); color:white; border-color:var(--blue) }
+    button.primary:hover { background:#134fac }
+    button[aria-pressed="true"] { background:var(--soft); color:#12458f; border-color:#b6cef7 }
+    button:focus-visible,input:focus-visible,canvas:focus-visible { outline:2px solid var(--blue); outline-offset:2px }
+    .view { position:relative; background:#12233a; border-radius:10px; overflow:hidden; margin-top:11px }
+    #hand { width:100%; height:clamp(270px,38vw,430px); display:block; touch-action:none; cursor:grab }
+    #hand:active { cursor:grabbing }
+    #viewMessage { position:absolute; left:12px; top:10px; color:#f2f7ff; pointer-events:none; font-size:12px }
+    .meter { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin-top:11px }
+    .meter > div { min-width:0; padding:9px 10px; border:1px solid var(--border); border-radius:8px }
+    .meter span { font-size:11px; color:var(--muted); display:block }
+    .meter strong { font-size:15px; font-variant-numeric:tabular-nums }
+    .meter strong[data-state="ok"] { color:var(--teal) }
+    .meter strong[data-state="warn"] { color:var(--amber) }
+    .meter strong[data-state="bad"] { color:var(--red) }
+    .group-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px 12px; margin-top:14px }
+    fieldset { padding:8px; border:1px solid var(--border); border-radius:9px; min-width:0; margin:0 }
+    legend { padding:0 4px; font-weight:700; font-size:12px }
+    .joint { padding:5px 5px 3px; border-radius:6px; display:grid; grid-template-columns:minmax(0,1fr) 63px; column-gap:5px; align-items:center }
+    .joint.selected { background:var(--soft) }
+    .joint label { font-size:11.5px; font-weight:650; white-space:nowrap }
+    .tick-input { width:100%; padding:3px 3px 3px 4px; border:1px solid var(--border); border-radius:5px; text-align:right; font:12px/1.5 system-ui,sans-serif; font-variant-numeric:tabular-nums }
+    input[type="range"] { accent-color:var(--blue); width:100%; margin:2px 0 0; grid-column:1/-1 }
+    .limit { display:grid; grid-template-columns:1fr auto; align-items:center; gap:8px; margin-top:12px; padding:9px; border-radius:8px; background:#eff4fa }
+    .limit label { font-size:12px; font-weight:700 }
+    .limit input { width:72px }
+    .line { border-top:1px solid var(--border); margin-top:11px; padding-top:10px }
+    .legend { display:flex; gap:10px; flex-wrap:wrap; color:var(--muted); font-size:11px; margin-top:9px }
+    .legend i { display:inline-block; width:15px; height:2px; margin:0 4px 3px 0; background:currentColor }
+    #plot { width:100%; height:230px; display:block; cursor:crosshair; margin-top:6px }
+    .note { font-size:11.5px; color:var(--muted); margin-top:6px }
+    .note[data-state="bad"] { color:var(--red); font-weight:650 }
+    @media (max-width:1030px) { .layout { grid-template-columns:minmax(0,1fr) minmax(325px,.92fr) } }
+    @media (max-width:760px) { main { padding:20px 13px 26px } header { align-items:flex-start; flex-direction:column; margin-bottom:14px }
+      .layout { grid-template-columns:minmax(0,1fr); grid-template-areas:"view" "controls" "graph" }
+      .stack { display:contents } .view-panel { grid-area:view } .controls-panel { grid-area:controls } .plot-panel { grid-area:graph }
+      .pad { padding:12px } #hand { height:320px } }
+    @media (max-width:370px) { .joint { grid-template-columns:minmax(0,1fr) 54px } .meter>div { padding:7px 6px } .meter strong { font-size:12px } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>LEAP Hand 관절 범위</h1>
+      <p>실측 시작 자세 · 16축 모델 틱</p>
+    </div>
+    <div class="buttons">
+      <button type="button" id="reset">실측 자세</button>
+      <button type="button" id="play" class="primary">PD 하한으로 재생</button>
+      <button type="button" id="playStrict">MuJoCo 하한으로 재생</button>
+    </div>
+  </header>
+  <div class="layout">
+    <div class="stack">
+      <section class="panel pad view-panel" aria-label="LEAP Hand 3D 모델">
+        <div class="bar">
+          <h2>손 자세</h2>
+          <div class="buttons">
+            <button type="button" id="boxes" aria-pressed="true">엄지–손바닥 형상</button>
+            <button type="button" id="camera">기본 시점</button>
+          </div>
+        </div>
+        <div class="view">
+          <canvas id="hand" aria-label="LEAP Hand 3D 모델, 드래그하여 회전"></canvas>
+          <div id="viewMessage">드래그하여 회전 · 휠로 확대</div>
+        </div>
+        <div class="meter">
+          <div><span>표시 자세</span><strong id="focusValue"></strong></div>
+          <div><span>PD 하한</span><strong id="pdStatus"></strong></div>
+          <div><span>MuJoCo 관절 범위</span><strong id="modelStatus"></strong></div>
+        </div>
+        <p class="note" id="pairReadout"></p>
+      </section>
+      <section class="panel pad plot-panel">
+        <div class="bar"><h2 id="plotTitle">MuJoCo 간격 스윕</h2><span class="subtle" id="sweepValue"></span></div>
+        <div class="legend">
+          <span style="color:#185ac6"><i></i>손 전체</span>
+          <span style="color:#077e76"><i></i>엄지–손바닥</span>
+          <span style="color:#a25412"><i></i>PD 하한</span>
+          <span style="color:#7b4a81"><i></i>MuJoCo 하한</span>
+        </div>
+        <canvas id="plot" aria-label="선택한 축의 틱에 따른 MuJoCo 형상 간격"></canvas>
+        <p class="note">다른 15축은 실측값에 고정한 스윕입니다. 음수는 모델 형상 겹침입니다.</p>
+      </section>
+    </div>
+    <section class="panel pad controls-panel" aria-label="관절 틱 설정">
+      <div class="bar"><h2>관절별 목표 틱</h2><span class="subtle" id="rawValue"></span></div>
+      <div class="group-grid" id="joints"></div>
+      <div class="limit">
+        <label for="floor">ID 14 PD 준비 하한 (모델 틱)</label>
+        <input id="floor" class="tick-input" type="number" min="0" step="1">
+      </div>
+      <div class="buttons line" id="presets" aria-label="ID 14 위치 선택"></div>
+      <p class="note">각 재생은 실측 자세부터 선택한 하한을 적용한 목표까지의 자세 보간입니다.</p>
+    </section>
+  </div>
+</main>
+<script id="leap-data" type="application/json">__LEAP_MODEL_DATA__</script>
+<script>
+"use strict";
+const data = JSON.parse(document.getElementById("leap-data").textContent);
+const byId = id => document.getElementById(id);
+const joints = byId("joints");
+const canvas = byId("hand");
+const chart = byId("plot");
+const floorField = byId("floor");
+const targets = data.ticks.slice();
+let pose = targets.slice();
+let selected = 14;
+let pdFloor = data.pdLower;
+let animation = 0;
+let displayPair = true;
+const names = ["굽힘", "회전", "중간 마디", "끝마디"];
+const thumbNames = ["뿌리", "회전축", "중간 마디", "끝마디"];
+const SCALE = 2 * Math.PI / 4096;
+const inputs = [];
+const defaults = { yaw:1.82, pitch:-.78, distance:.36 };
+const camera = { ...defaults };
+
+const add = (a,b) => a.map((v,i) => v+b[i]);
+const sub = (a,b) => a.map((v,i) => v-b[i]);
+const times = (a,s) => a.map(v => v*s);
+const dot = (a,b) => a.reduce((sum,v,i) => sum+v*b[i],0);
+const cross = (a,b) => [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const unit = a => times(a,1/(Math.hypot(...a)||1));
+const clamp = (v,a,b) => Math.min(b,Math.max(a,v));
+const identity = [1,0,0,0,1,0,0,0,1];
+const vmul = (m,v) => [dot(m.slice(0,3),v),dot(m.slice(3,6),v),dot(m.slice(6,9),v)];
+const col = (m,i) => [m[i],m[i+3],m[i+6]];
+const mmul = (a,b) => a.map((_,i) => dot(a.slice(i-i%3,i-i%3+3),col(b,i%3)));
+function qmat([w,x,y,z]) {
+  return [1-2*(y*y+z*z),2*(x*y-w*z),2*(x*z+w*y),
+    2*(x*y+w*z),1-2*(x*x+z*z),2*(y*z-w*x),
+    2*(x*z-w*y),2*(y*z+w*x),1-2*(x*x+y*y)];
+}
+function rotation([x,y,z],angle) {
+  const c=Math.cos(angle),s=Math.sin(angle),t=1-c;
+  return [c+x*x*t,x*y*t-z*s,x*z*t+y*s,y*x*t+z*s,c+y*y*t,y*z*t-x*s,
+    z*x*t-y*s,z*y*t+x*s,c+z*z*t];
+}
+function compose(a,b) { return { r:mmul(a.r,b.r),t:add(a.t,vmul(a.r,b.t)) }; }
+function worldPositions(ticks) {
+  const transforms=[];
+  for (let i=0;i<data.bodies.length;i++) {
+    const b=data.bodies[i];
+    const base=qmat(b.rotation);
+    let local={ r:base,t:b.position };
+    if (b.joint>=0) {
+      const r=rotation(b.axis,(ticks[b.joint]-data.zero[b.joint])*SCALE);
+      local={r:mmul(base,r),t:add(b.position,vmul(base,sub(b.pivot,vmul(r,b.pivot))))};
+    }
+    transforms.push(i ? compose(transforms[b.parent],local):local);
+  }
+  return transforms;
+}
+function worldBoxes(world) {
+  return data.boxes.map(b => {
+    const transform=compose(world[b.body],{r:qmat(b.rotation),t:b.position});
+    return { ...transform, half:b.halfSize, axes:[col(transform.r,0),col(transform.r,1),col(transform.r,2)] };
+  });
+}
+const edges = Array.from({length:8},(_,i)=>[1,2,4].filter(bit=>!(i&bit)).map(bit=>[i,i|bit])).flat();
+function vertices(box) {
+  return Array.from({length:8},(_,i)=>add(box.t,vmul(box.r,box.half.map((v,k)=>i&(1<<k)?v:-v))));
+}
+function pointBox(p,b) {
+  const delta=sub(p,b.t);
+  return Math.hypot(...b.axes.map((axis,i)=>Math.max(0,Math.abs(dot(delta,axis))-b.half[i])));
+}
+function segmentDistance(p,q,a,b) {
+  const u=sub(q,p),v=sub(b,a),r=sub(p,a);
+  const uu=dot(u,u),uv=dot(u,v),vv=dot(v,v),ur=dot(u,r),vr=dot(v,r);
+  const det=uu*vv-uv*uv;
+  let s=det>1e-16?clamp((uv*vr-vv*ur)/det,0,1):0;
+  let t=(uv*s+vr)/vv;
+  if (t<0) { t=0;s=clamp(-ur/uu,0,1); }
+  if (t>1) { t=1;s=clamp((uv-ur)/uu,0,1); }
+  return Math.hypot(...add(r,sub(times(u,s),times(v,t))));
+}
+function boxDistance(a,b) {
+  const test=[...a.axes,...b.axes,...a.axes.flatMap(u=>b.axes.map(v=>cross(u,v)))];
+  const delta=sub(b.t,a.t);
+  const projection=(box,axis)=>box.axes.reduce((sum,ax,i)=>sum+box.half[i]*Math.abs(dot(ax,axis)),0);
+  let sep=-Infinity;
+  for (const raw of test) {
+    if (Math.hypot(...raw)<1e-10) continue;
+    const axis=unit(raw);
+    sep=Math.max(sep,Math.abs(dot(delta,axis))-projection(a,axis)-projection(b,axis));
+  }
+  if (sep<=0) return sep;
+  const p=vertices(a),q=vertices(b);
+  let closest=Math.min(...p.map(v=>pointBox(v,b)),...q.map(v=>pointBox(v,a)));
+  for (const [i,j] of edges) for (const [k,l] of edges)
+    closest=Math.min(closest,segmentDistance(p[i],p[j],q[k],q[l]));
+  return closest;
+}
+
+function to4({r,t}) {
+  return new Float32Array([r[0],r[3],r[6],0,r[1],r[4],r[7],0,r[2],r[5],r[8],0,...t,1]);
+}
+function view(eye,center) {
+  const f=unit(sub(center,eye)),r=unit(cross(f,[0,0,1])),u=cross(r,f);
+  return new Float32Array([r[0],u[0],-f[0],0,r[1],u[1],-f[1],0,r[2],u[2],-f[2],0,
+    -dot(r,eye),-dot(u,eye),dot(f,eye),1]);
+}
+function projection(aspect) {
+  const f=1/Math.tan(Math.PI/7), n=.015, far=2;
+  return new Float32Array([f/aspect,0,0,0,0,f,0,0,0,0,(far+n)/(n-f),-1,0,0,2*far*n/(n-f),0]);
+}
+const gl=canvas.getContext("webgl2",{antialias:true});
+let scene=null;
+function createScene() {
+  const shader=(type,source)=>{
+    const s=gl.createShader(type);
+    gl.shaderSource(s,source);gl.compileShader(s);
+    if (!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  };
+  const program=gl.createProgram();
+  gl.attachShader(program,shader(gl.VERTEX_SHADER,`#version 300 es
+    layout(location=0) in vec3 vertex;
+    layout(location=1) in vec3 normal;
+    uniform mat4 model, view, projection;
+    out vec3 n, p;
+    void main(){vec4 w=model*vec4(vertex,1.0);p=w.xyz;n=mat3(model)*normal;gl_Position=projection*view*w;}`));
+  gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`#version 300 es
+    precision highp float;
+    in vec3 n,p; uniform vec3 color,eye; uniform bool wire; out vec4 fragment;
+    void main(){if(wire){fragment=vec4(color,1.0);return;}
+      vec3 normal=normalize(n);
+      float l=max(dot(normal,normalize(vec3(-0.38,0.50,0.77))),0.0);
+      float rim=pow(1.0-max(dot(normal,normalize(eye-p)),0.0),2.0);
+      fragment=vec4(color*(0.50+0.58*l)+vec3(0.12,0.17,0.23)*rim,1.0);}`));
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+  gl.useProgram(program);
+  const locations=Object.fromEntries(["model","view","projection","color","eye","wire"].map(n=>[n,gl.getUniformLocation(program,n)]));
+  function makeBuffer(vertices,faces) {
+    const vao=gl.createVertexArray();gl.bindVertexArray(vao);
+    const norms=new Float32Array(vertices.length);
+    if (faces) {
+      for (let i=0;i<faces.length;i+=3) {
+        const idx=[faces[i]*3,faces[i+1]*3,faces[i+2]*3];
+        const [a,b,c]=idx.map(n=>Array.from(vertices.subarray(n,n+3)));
+        const n=cross(sub(b,a),sub(c,a));
+        for (const offset of idx) for (let j=0;j<3;j++) norms[offset+j]+=n[j];
+      }
+    }
+    function attr(key,values) {
+      const buffer=gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,values,gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(key);gl.vertexAttribPointer(key,3,gl.FLOAT,false,0,0);
+    }
+    attr(0,vertices);attr(1,norms);
+    if (faces) {
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,faces,gl.STATIC_DRAW);
+    }
+    return {vao,count:faces?faces.length:vertices.length/3,indexed:!!faces};
+  }
+  const decode=(s,signed)=> {
+    const bytes=Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+    return signed?new Int16Array(bytes.buffer):new Uint16Array(bytes.buffer);
+  };
+  const meshes=data.meshes.map(mesh=>makeBuffer(Float32Array.from(decode(mesh.vertices,true),v=>v/100000),
+      decode(mesh.triangles,false)));
+  const grid=[];
+  for (let i=-9;i<=9;i++) {
+    const n=i*.018;
+    grid.push(.085+n,-.012-.162,.055,.085+n,-.012+.162,.055,.085-.162,-.012+n,.055,.085+.162,-.012+n,.055);
+  }
+  const outline=edges.flatMap(([a,b])=>[a,b].flatMap(i=>[0,1,2].map(k=>i&(1<<k)?1:-1)));
+  gl.enable(gl.DEPTH_TEST);
+  return {locations,meshes,grid:makeBuffer(Float32Array.from(grid)),outline:makeBuffer(Float32Array.from(outline))};
+}
+try { if (gl) scene=createScene(); } catch (error) { byId("viewMessage").textContent="3D 렌더링 오류 "+error.message; }
+if (!gl) byId("viewMessage").textContent="WebGL 2를 켠 브라우저에서 3D를 볼 수 있습니다.";
+
+function renderHand(world,boxes) {
+  if (!scene) return;
+  const ratio=Math.min(devicePixelRatio||1,2);
+  const w=Math.round(canvas.clientWidth*ratio),h=Math.round(canvas.clientHeight*ratio);
+  if (canvas.width!==w || canvas.height!==h) { canvas.width=w;canvas.height=h; }
+  if (!w || !h) return;
+  const {locations:l}=scene;
+  const center=[.089,-.015,-.036];
+  const offset=[Math.cos(camera.pitch)*Math.cos(camera.yaw),Math.cos(camera.pitch)*Math.sin(camera.yaw),Math.sin(camera.pitch)];
+  const eye=add(center,times(offset,camera.distance*Math.max(1,1.23*h/w)));
+  gl.viewport(0,0,w,h);
+  gl.clearColor(.067,.112,.177,1);
+  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.uniformMatrix4fv(l.projection,false,projection(w/h));
+  gl.uniformMatrix4fv(l.view,false,view(eye,center));
+  gl.uniform3fv(l.eye,eye);
+  function draw(buffer,transform,color,wire=false) {
+    gl.bindVertexArray(buffer.vao);
+    gl.uniformMatrix4fv(l.model,false,to4(transform));
+    gl.uniform3fv(l.color,color);
+    gl.uniform1i(l.wire,wire);
+    if (buffer.indexed) gl.drawElements(gl.TRIANGLES,buffer.count,gl.UNSIGNED_SHORT,0);
+    else gl.drawArrays(gl.LINES,0,buffer.count);
+  }
+  draw(scene.grid,{r:identity,t:[0,0,0]},[.11,.19,.29],true);
+  for (const item of data.visuals) {
+    const transform=compose(world[item.body],{r:qmat(item.rotation),t:item.position});
+    const highlight=data.bodies[item.body].joint===selected;
+    const color=highlight?[.21,.64,.99]:item.color.map(v=>clamp(.32+.58*v,0,1));
+    draw(scene.meshes[item.mesh],transform,color);
+  }
+  if (displayPair) {
+    gl.disable(gl.DEPTH_TEST);
+    boxes.forEach((b,i)=>draw(scene.outline,{r:b.r.map((v,j)=>v*b.half[j%3]),t:b.t},
+                              i?[.97,.63,.30]:[.20,.85,.80],true));
+    gl.enable(gl.DEPTH_TEST);
+  }
+}
+
+function updateRange(index) {
+  const lo=index===14?Math.min(data.ranges[index][0],Math.max(0,pdFloor-150)):data.ranges[index][0];
+  for (const input of [inputs[index].slider,inputs[index].number]) {
+    input.min=lo; input.max=data.ranges[index][1];
+  }
+}
+function focus(index) {
+  if (selected!==index) { selected=index;paint(); }
+}
+["검지","중지","약지","엄지"].forEach((name,group)=>{
+  const field=document.createElement("fieldset");
+  const legend=document.createElement("legend");
+  legend.textContent=name;field.append(legend);
+  for (let slot=0;slot<4;slot++) {
+    const id=group*4+slot;
+    const row=document.createElement("div");
+    row.className="joint";
+    const label=document.createElement("label");
+    label.htmlFor="tick-"+id;label.textContent="ID "+id+" "+(group===3?thumbNames[slot]:names[slot]);
+    const number=document.createElement("input");
+    number.type="number";number.id=label.htmlFor;number.step=1;number.className="tick-input";
+    const slider=document.createElement("input");
+    slider.type="range";slider.step=1;slider.setAttribute("aria-label",label.textContent+" 틱");
+    row.append(label,number,slider);field.append(row);
+    inputs.push({number,slider,row});
+    updateRange(id);
+    for (const input of [number,slider]) input.addEventListener("focus",()=>focus(id));
+    slider.addEventListener("input",()=>setTick(id,slider.valueAsNumber));
+    number.addEventListener("input",()=>{
+      if (Number.isFinite(number.valueAsNumber) && number.validity.valid) setTick(id,number.valueAsNumber);
+    });
+    number.addEventListener("change",()=>{
+      setTick(id,Number.isFinite(number.valueAsNumber)?number.valueAsNumber:targets[id]);
+    });
+  }
+  joints.append(field);
+});
+floorField.value=pdFloor;
+floorField.min=data.ranges[14][0];
+floorField.max=data.lower[14];
+floorField.addEventListener("change",()=>{
+  if (Number.isFinite(floorField.valueAsNumber))
+    pdFloor=clamp(Math.round(floorField.valueAsNumber),data.ranges[14][0],data.lower[14]);
+  floorField.value=pdFloor;
+  updateRange(14);
+  paint();
+});
+function stopAnimation() {
+  cancelAnimationFrame(animation);
+  animation=0;
+  byId("play").textContent="PD 하한으로 재생";
+  byId("playStrict").textContent="MuJoCo 하한으로 재생";
+}
+function setTick(id,value) {
+  stopAnimation();
+  selected=id;
+  targets[id]=clamp(Math.round(value),Number(inputs[id].slider.min),Number(inputs[id].slider.max));
+  pose=targets.slice();
+  paint();
+}
+function syncInputs() {
+  for (let i=0;i<inputs.length;i++) {
+    const {number,slider,row}=inputs[i];
+    if (number.valueAsNumber!==targets[i]) number.value=targets[i];
+    if (slider.valueAsNumber!==targets[i]) slider.value=targets[i];
+    row.classList.toggle("selected",i===selected);
+  }
+}
+byId("reset").addEventListener("click",()=>{
+  stopAnimation();
+  targets.splice(0,16,...data.ticks);pose=targets.slice();paint();
+});
+for (const [value,label] of [[data.pdLower,"PD"],[data.lower[14],"MuJoCo"],[data.zero[14],"영점"]]) {
+  const button=document.createElement("button");
+  button.type="button";button.textContent=value+" · "+label;
+  button.addEventListener("click",()=>setTick(14,label==="PD"?pdFloor:value));
+  if (label==="PD") floorField.addEventListener("change",()=>{ button.textContent=pdFloor+" · PD"; });
+  byId("presets").append(button);
+}
+function playback(strict) {
+  if (animation) { stopAnimation();return; }
+  const beginning=performance.now();
+  const end=targets.map((tick,id)=>clamp(tick,id===14&&!strict?pdFloor:data.lower[id],data.upper[id]));
+  const duration=clamp(Math.max(...end.map((v,i)=>Math.abs(v-data.ticks[i])))*3,450,3000);
+  byId(strict?"playStrict":"play").textContent="재생 중지";
+  function frame(time) {
+    const v=clamp((time-beginning)/duration,0,1);
+    const u=v*v*(3-2*v);
+    pose=end.map((q,i)=>data.ticks[i]+(q-data.ticks[i])*u);
+    paint();
+    if (v<1) animation=requestAnimationFrame(frame);else stopAnimation();
+  }
+  animation=requestAnimationFrame(frame);
+}
+byId("play").addEventListener("click",()=>playback(false));
+byId("playStrict").addEventListener("click",()=>playback(true));
+byId("boxes").addEventListener("click",()=>{
+  displayPair=!displayPair;
+  byId("boxes").setAttribute("aria-pressed",displayPair);
+  paint();
+});
+byId("camera").addEventListener("click",()=>{ Object.assign(camera,defaults);paint(); });
+let pointer=null;
+canvas.addEventListener("pointerdown",e=>{ pointer=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener("pointermove",e=>{
+  if (!pointer) return;
+  camera.yaw-=.009*(e.clientX-pointer[0]);
+  camera.pitch=clamp(camera.pitch+.009*(e.clientY-pointer[1]),-1.46,1.46);
+  pointer=[e.clientX,e.clientY];paint();
+});
+for (const event of ["pointerup","pointercancel","lostpointercapture"])
+  canvas.addEventListener(event,()=>pointer=null);
+canvas.addEventListener("wheel",e=>{
+  e.preventDefault();camera.distance=clamp(camera.distance*Math.exp(e.deltaY*.001),.16,.78);paint();
+},{passive:false});
+
+let toTick=null;
+function drawPlot() {
+  const lines=data.sweeps[selected],dpi=Math.min(devicePixelRatio||1,2);
+  const w=chart.clientWidth,h=chart.clientHeight;if (!w||!h) return;
+  chart.width=Math.round(w*dpi);chart.height=Math.round(h*dpi);
+  const ctx=chart.getContext("2d");
+  ctx.scale(dpi,dpi);
+  const L=45,R=w-12,T=20,B=h-24;
+  const x0=lines[0][0],x1=lines.at(-1)[0];
+  const low=Math.min(0,...lines.flatMap(row=>row.slice(1))),high=Math.max(1,...lines.flatMap(row=>row.slice(1)));
+  const x=t=>L+(t-x0)/(x1-x0||1)*(R-L);
+  const y=v=>B-(v-low)/(high-low||1)*(B-T);
+  toTick=px=>Math.round(x0+clamp((px-L)/(R-L),0,1)*(x1-x0));
+  ctx.font="11px system-ui";ctx.textAlign="right";ctx.textBaseline="middle";
+  for (let i=0;i<=4;i++) {
+    const v=low+(high-low)*i/4;
+    ctx.strokeStyle="#e3eaf3";ctx.beginPath();ctx.moveTo(L,y(v));ctx.lineTo(R,y(v));ctx.stroke();
+    ctx.fillStyle="#526981";ctx.fillText(v.toFixed(1),L-5,y(v));
+  }
+  ctx.strokeStyle="#98a9be";ctx.setLineDash([3,4]);
+  ctx.beginPath();ctx.moveTo(L,y(0));ctx.lineTo(R,y(0));ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle="#526981";ctx.fillText("mm",L-5,9);
+  for (const [idx,color] of [[1,"#185ac6"],[2,"#077e76"]]) {
+    ctx.strokeStyle=color;ctx.lineWidth=1.8;ctx.beginPath();
+    lines.forEach((row,i)=>ctx[i?"lineTo":"moveTo"](x(row[0]),y(row[idx])));
+    ctx.stroke();
+  }
+  ctx.lineWidth=1.1;
+  const ticks=[[data.lower[selected],"#7b4a81"],[Math.round(pose[selected]),"#13233a"]];
+  if (selected===14) ticks.push([pdFloor,"#a25412"]);
+  for (const [value,color] of ticks) {
+    if (value<x0 || value>x1) continue;
+    ctx.strokeStyle=color;ctx.setLineDash(color==="#13233a"?[]:[4,4]);
+    ctx.beginPath();ctx.moveTo(x(value),T);ctx.lineTo(x(value),B);ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  ctx.fillStyle="#526981";ctx.textAlign="center";
+  const step=(x1-x0)/(w<420?3:5);
+  for (let i=0;i<=(w<420?3:5);i++) {
+    const value=Math.round(x0+step*i);
+    ctx.fillText(value,x(value),B+14);
+  }
+  const near=lines.reduce((a,b)=>Math.abs(a[0]-pose[selected])<=Math.abs(b[0]-pose[selected])?a:b);
+  byId("sweepValue").textContent=near[0]+"틱 · "+near[1].toFixed(2)+" mm";
+}
+chart.addEventListener("click",e=>{ if (toTick) setTick(selected,toTick(e.clientX-chart.getBoundingClientRect().left)); });
+
+function paint() {
+  const world=worldPositions(pose);
+  const collisionBoxes=worldBoxes(world);
+  const mm=boxDistance(...collisionBoxes)*1000;
+  const tick=Math.round(pose[selected]);
+  const lower=selected===14?pdFloor:data.lower[selected];
+  const pg=tick>=lower && tick<=data.upper[selected];
+  const gp=tick>=data.lower[selected] && tick<=data.upper[selected];
+  byId("focusValue").textContent="ID "+selected+" · "+tick+"틱";
+  byId("rawValue").textContent="모터 원시값 "+(selected===14?4096-tick:tick)+"틱";
+  byId("pdStatus").textContent=lower+"틱 · "+(pg?"범위 내":"범위 밖");
+  byId("pdStatus").dataset.state=pg?"ok":"warn";
+  byId("modelStatus").textContent=data.lower[selected]+"–"+data.upper[selected]+"틱 · "+(gp?"범위 내":"범위 밖");
+  byId("modelStatus").dataset.state=gp?"ok":"bad";
+  byId("pairReadout").textContent="현재 자세의 엄지–손바닥 형상 간격 "+mm.toFixed(3)+"mm"+(mm<0?" · 겹침":"");
+  byId("pairReadout").dataset.state=mm<0?"bad":"ok";
+  byId("plotTitle").textContent="ID "+selected+" · MuJoCo 간격 스윕";
+  syncInputs();
+  renderHand(world,collisionBoxes);
+  drawPlot();
+}
+new ResizeObserver(paint).observe(canvas);
+window.addEventListener("resize",paint);
+const referenceError=data.checks.reduce((max,ref)=>{
+  const world=worldPositions(ref.ticks);
+  const delta=Math.max(...world.map((body,index)=>Math.hypot(...sub(body.t,ref.bodyPositions[index]))));
+  return Math.max(max,delta);
+},0);
+document.documentElement.dataset.modelPositionError=String(referenceError);
+document.documentElement.dataset.pairDistanceError=String(Math.max(...data.checks.map(ref=>
+  Math.abs(boxDistance(...worldBoxes(worldPositions(ref.ticks)))*1000-ref.pair_mm))));
+paint();
+</script>
+</body>
+</html>
