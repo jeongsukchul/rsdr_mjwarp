@@ -142,6 +142,12 @@ class Bus:
             rows[axis] = self.decode(bytes(data))
         return rows
 
+    def set_one(self, axis, a, n, value):
+        data = value.to_bytes(n, "little", signed=a == 116)
+        rc, err = self.h.writeTxRx(self.p, axis, a, n, list(data))
+        require(rc == err == 0, ("write", axis, a, rc, err))
+        require(self.read(axis, a, n) == data, ("readback", axis, a))
+
     def sync_set(self, a, n, values):
         require(len(values) == 16, "expected exactly 16 values")
         param = []
@@ -599,7 +605,13 @@ def run_all(bus, arm, events):
             )
         previous = None
         sample("preload")
-        send(116, 4, targets)
+        for axis, target in enumerate(targets):
+            begin = clock()
+            bus.set_one(axis, 116, 4, target)
+            require(
+                (clock() - begin) * 1000 < STOP.max_transaction_ms,
+                ("goal write deadline", axis),
+            )
         sample("preload", targets)
         enabled = clock()
         send(64, 1, [1] * 16)

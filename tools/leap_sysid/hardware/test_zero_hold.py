@@ -201,6 +201,13 @@ class Group(Fake):
             r["tick"] += 1
         return self.scan()
 
+    def set_one(self, axis, a, n, value):
+        self.writes.append((a, axis, value))
+        key = next(k for k, pair in z.FIELDS.items() if pair == (a, n))
+        self.rows[axis][key] = value
+        if self.inject:
+            self.inject(a, [self.rows[i][key] for i in range(16)])
+
     def sync_set(self, a, n, values):
         self.writes.append((a, values))
         key = next(k for k, pair in z.FIELDS.items() if pair == (a, n))
@@ -221,14 +228,20 @@ class TestGroup(unittest.TestCase):
             patch.object(z.time, "sleep", b.sleep),
         ):
             z.run(b, True, events)
-        self.assertEqual([v for a, v in b.writes if a == 64], [[1] * 16, [0] * 16])
         self.assertEqual(
-            [v for a, v in b.writes if a == 116],
-            [[2048] * 13 + [4096, 2048, 2048]],
+            [item[1] for item in b.writes if item[0] == 64], [[1] * 16, [0] * 16]
         )
+        goals = [
+            (item[1], item[2]) for item in b.writes if len(item) == 3 and item[0] == 116
+        ]
+        self.assertEqual(goals, list(enumerate([2048] * 13 + [4096, 2048, 2048])))
         self.assertLess(
-            next(i for i, (a, v) in enumerate(b.writes) if a == 116),
-            next(i for i, (a, v) in enumerate(b.writes) if a == 64 and v == [1] * 16),
+            next(i for i, item in enumerate(b.writes) if item[0] == 116),
+            next(
+                i
+                for i, item in enumerate(b.writes)
+                if item[0] == 64 and item[1] == [1] * 16
+            ),
         )
         self.assertEqual([r["p"] for r in b.rows], list(range(2000, 2016)))
         self.assertTrue(events[-1]["restored"])
@@ -300,12 +313,17 @@ class TestGroup(unittest.TestCase):
             patch.object(z.time, "sleep", b.sleep),
         ):
             z.run(b, True, [])
-        goal_index = next(i for i, (a, _) in enumerate(b.writes) if a == 116)
+        goal_index = next(i for i, item in enumerate(b.writes) if item[0] == 116)
         enable_index = next(
-            i for i, (a, v) in enumerate(b.writes) if a == 64 and v == [1] * 16
+            i
+            for i, item in enumerate(b.writes)
+            if item[0] == 64 and item[1] == [1] * 16
         )
         self.assertLess(goal_index, enable_index)
-        self.assertEqual(b.writes[goal_index][1], [2048] * 13 + [4096, 2048, 2048])
+        self.assertEqual(
+            [(item[1], item[2]) for item in b.writes if item[0] == 116],
+            list(enumerate([2048] * 13 + [4096, 2048, 2048])),
+        )
         self.assertEqual(b.r["torque"], 0)
 
     def test_partial_enable(self):
@@ -318,7 +336,7 @@ class TestGroup(unittest.TestCase):
         b.inject = fail
         with self.assertRaisesRegex(RuntimeError, "ID 7"):
             trial(b)
-        self.assertEqual(sum(a == 116 for a, _ in b.writes), 1)
+        self.assertEqual(sum(item[0] == 116 for item in b.writes), 16)
         self.assertTrue(all(not r["torque"] for r in b.rows))
 
     def test_fault_after_goal(self):
