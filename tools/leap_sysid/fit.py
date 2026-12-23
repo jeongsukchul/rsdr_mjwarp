@@ -26,13 +26,14 @@ def read(p):
     ):
         raise ValueError(f"Invalid metadata or restoration {p}")
     f = pre["freq"]
+    run_settings = {entry[2]: entry[3] for entry in start["settings"]}
     for j, r in enumerate(rows):
         if (
             r["index"] != j
             or r["hw"]
             or r["goal"] != r["cmd"]
             or [r[k] for k in "torque p i d gc speed acc watch".split()]
-            != [1, 600, 0, 200, 80, 2, 2, 5]
+            != [1, 600, 0, 200, run_settings["gc"], 2, 2, 5]
             or not j / 80 <= r["sec"] <= r["tx"] <= r["rx"] < r["sec"] + 0.012
             or r["sec"] - j / 80 >= 0.01
         ):
@@ -48,7 +49,7 @@ def read(p):
     }
     for k in ["cmd", "traj", "q"]:
         series[k] = series[k] - 2046.0
-    return dict(series, amp=pre["amp"], freq=f, name=p.name)
+    return dict(series, amp=pre["amp"], freq=f, name=p.name, goal_current=run_settings["gc"])
 
 
 def harmonic(t, f, x):
@@ -91,6 +92,8 @@ def fit(train, x, y):
 
 def main(path):
     data = [r for p in sorted(path.glob("axis3*.jsonl")) if (r := read(p))]
+    if len({r["goal_current"] for r in data}) > 1:
+        raise ValueError("Do not mix SysID logs with different Goal Current settings")
     train = [r for r in data if r["amp"] in (10, 12) and r["freq"] in (0.4, 0.6)]
     if len({(r["amp"], r["freq"]) for r in train}) < 4:
         raise ValueError("need 10/12 ticks at 0.4/0.6 Hz")
@@ -98,7 +101,7 @@ def main(path):
         x + "_" + y: fit(train, x, y)
         for x, y in [("cmd", "traj"), ("traj", "q"), ("cmd", "q")]
     }
-    model.update(axis=3, center=2046, hz=80, train=[r["name"] for r in train])
+    model.update(axis=3, center=2046, hz=80, goal_current=train[0]["goal_current"], train=[r["name"] for r in train])
     (OUT / "model.json").write_text(json.dumps(model, indent=2))
     result = []
     for r in data:

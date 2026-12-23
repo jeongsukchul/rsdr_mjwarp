@@ -1,5 +1,7 @@
 from dynamixel_sdk import PortHandler, PacketHandler
 import time, json
+import signal
+import zero_hold as z
 
 p = None
 h = PacketHandler(2.0)
@@ -64,14 +66,7 @@ FREQ = 0.4
 AMP = 10
 HZ = 80
 END = 3 / FREQ
-settings = [
-    (102, 2, "gc", 80),
-    (80, 2, "d", 200),
-    (84, 2, "p", 600),
-    (108, 4, "acc", 2),
-    (112, 4, "speed", 2),
-    (98, 1, "watch", 5),
-]
+settings = list(z.SETTINGS)
 
 
 def wave(t):
@@ -79,13 +74,8 @@ def wave(t):
 
 
 def check(d, base, target, on):
-    require(d["torque"] == int(on) and d["hw"] == 0, "mode")
-    require(all(d[k] == x for a, n, k, x in settings) and d["i"] == 0, "parameters")
-    require(48 <= d["voltage"] <= 55 and d["temp"] < 38, "power")
-    require(abs(d["cur"]) < 70 and abs(d["v"]) <= 8, "load")
-    require(abs(d["q"] - base) <= 14 and abs(d["traj"] - base) <= 13, "travel")
-    require(abs(d["q"] - d["traj"]) <= 18 and abs(target - d["q"]) <= 20, "tracking")
-    require(d["goal"] == target, "goal mismatch")
+    z.guard(d, base, on, target if on else None)
+    require(all(d[k] == x for a, n, k, x in settings), "parameters")
 
 
 def sample():
@@ -144,8 +134,14 @@ def run(log, block):
 
     changed = False
     reason = "precheck"
+    errors = []
+    pre = None
     try:
         require(p.openPort() and p.setBaudRate(4000000), "port")
+        if sys.platform.startswith("linux"):
+            import fcntl, termios
+            fcntl.flock(p.ser.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.ioctl(p.ser.fileno(), termios.TIOCEXCL)
         pre = [status(i) for i in range(16)]
         emit(
             "pre",
@@ -167,22 +163,22 @@ def run(log, block):
             "bus",
         )
         old = pre[ID]
+        require(old["limit"] >= z.GOAL_CURRENT_RAW, "current limit")
         base = old["q"]
         require(
             abs(base - CENTER) <= 7
-            and old["i"] == 0
             and old["goal"] == base == old["traj"],
             "initial",
         )
+        last_rest = None
         for _ in range(120):
+            read_begin = clock()
             d = sample()
-            require(
-                d["torque"] == d["hw"] == d["watch"] == 0
-                and abs(d["q"] - base) <= 1
-                and abs(d["v"]) <= 2
-                and abs(d["cur"]) < 5,
-                "rest",
-            )
+            read_end = clock()
+            z.timing(z.FULL, (read_end - read_begin) * 1000, read_end, last_rest)
+            last_rest = read_end
+            z.check_rest(d, CENTER)
+            require(d["watch"] == 0, "watchdog not clear")
             time.sleep(0.006)
         require(abs(old["q"] - CENTER) <= 2, "manual centering required")
         changed = True
@@ -190,13 +186,15 @@ def run(log, block):
             setparam(a, n, x)
         d = sample()
         check(d, base, base, False)
-        require(d["q"] == base and d["traj"] == base, "preload")
+        require(d["goal"] == d["q"], "initial goal not at measured position")
+        previous_goal = d["goal"]
         enabled = clock()
         setparam(64, 1, 1)
         for _ in range(10):
             d = sample()
-            check(d, base, base, True)
-            require(abs(d["q"] - base) <= 2, "preload drift")
+            z.check_enabled_goal(d, previous_goal)
+            z.guard(d, base, True, None)
+            require(all(d[k] == x for a, n, k, x in settings), "parameters")
             time.sleep(0.006)
         # In mode 5, a different Goal Position written with torque OFF may be
         # ignored. Keep the verified current-position goal while enabling, then
@@ -208,13 +206,13 @@ def run(log, block):
         base = CENTER
         emit("begin", base=base, settings=settings)
         begin = clock()
-        last = d["tick"]
+        last_read = None
         target = base
         for j in range(round((END + 0.5) * HZ) + 1):
             deadline = begin + j / HZ
             time.sleep(max(0, deadline - clock()))
             t = clock()
-            require(t - deadline < 0.010 and t - enabled < 9.0, "deadline")
+            require(t - enabled < z.STOP.max_enabled_seconds, "enable deadline")
             planned = base + wave(j / HZ)
             require(
                 abs(planned - base) <= AMP and abs(planned - target) <= 1, "command"
@@ -223,6 +221,7 @@ def run(log, block):
             if sent:
                 wr(116, 4, planned)
             tx = clock()
+            require((tx - t) * 1000 < z.STOP.max_transaction_ms, "write deadline")
             target = planned
             d = sample()
             rx = clock()
@@ -237,13 +236,20 @@ def run(log, block):
                 cmd=planned,
                 **d,
             )
-            require(rx - t < 0.012 and last != d["tick"], "timing")
+            z.timing(z.FULL, (rx - tx) * 1000, rx, last_read)
             check(d, base, target, True)
-            last = d["tick"]
+            require(rx - enabled < z.STOP.max_enabled_seconds, "enable deadline")
+            last_read = rx
         reason = "complete"
     except Exception as exc:
         reason = repr(exc)
     finally:
+        signals = [signal.SIGINT, signal.SIGTERM]
+        if hasattr(signal, "SIGHUP"):
+            signals.append(signal.SIGHUP)
+        handlers = {sig: signal.getsignal(sig) for sig in signals}
+        for sig in signals:
+            signal.signal(sig, signal.SIG_IGN)
         try:
             if changed:
                 off, errors = disarm()
@@ -255,53 +261,48 @@ def run(log, block):
                 require(
                     r["torque"] == 0
                     and r["hw"] == 0
-                    and r["watch"] == 5
-                    and abs(r["goal"] - r["q"]) <= 2,
+                    and r["watch"] in (0, z.STOP.watchdog_20ms),
                     "recovery inspection needed",
                 )
                 for a, n, k, x in reversed(settings):
                     require(read(ID, 64, 1) == bytes([0]), "off check")
                     setparam(a, n, old[k])
-            post = [status(i) for i in range(16)]
-            emit("post", rows=post, reason=reason)
-            require(
-                all(
-                    r["torque"] == r["hw"] == 0
-                    and all(
-                        r[k] == pre[i][k]
-                        for k in (
-                            "p",
-                            "i",
-                            "d",
-                            "watch",
-                            "speed",
-                            "acc",
-                            "gc",
-                            "drive",
-                            "offset",
-                            "mode",
+            if pre is not None:
+                post = [status(i) for i in range(16)]
+                emit("post", rows=post, reason=reason)
+                require(
+                    all(
+                        r["torque"] == r["hw"] == 0
+                        and all(
+                            r[k] == pre[i][k]
+                            for k in (
+                                "p", "i", "d", "watch", "speed", "acc", "gc",
+                                "drive", "offset", "mode",
+                            )
                         )
-                    )
-                    for i, r in enumerate(post)
-                ),
-                "restore",
-            )
-            print(
-                "ALL OFF, RESTORED",
-                reason,
-                "q",
-                post[ID]["q"],
-                "temp",
-                post[ID]["temp"],
-                flush=True,
-            )
+                        for i, r in enumerate(post)
+                    ),
+                    "restore",
+                )
+                print(
+                    "ALL OFF, RESTORED", reason, "q", post[ID]["q"], "temp",
+                    post[ID]["temp"], flush=True,
+                )
         finally:
             p.closePort()
+            for sig, handler in handlers.items():
+                signal.signal(sig, handler)
 
     return reason == "complete" and not errors
 
 
 if __name__ == "__main__":
+    def interrupt(*_):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, interrupt)
+    if hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, interrupt)
     for amp, freq in SCHEDULE:
         AMP, FREQ = amp, freq
         END = 3 / freq

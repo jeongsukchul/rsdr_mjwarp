@@ -11,6 +11,8 @@ m=json.loads(args.model.read_text())
 r=read(args.log)
 if r is None or r['freq'] not in (.4,.6) or r['amp'] not in (10,11,12):
     raise ValueError('incomplete or outside the tested envelope')
+if r['goal_current'] != m.get('goal_current', 80):
+    raise ValueError('Goal Current differs from the model training logs')
 if any(args.log.name==n or ((A/'current/id3_sweep'/n).exists() and sha(args.log)==sha(A/'current/id3_sweep'/n)) for n in m['train']):
     raise ValueError('training file')
 q=r['q']

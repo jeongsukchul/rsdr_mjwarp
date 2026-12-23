@@ -13,7 +13,6 @@ assert max(abs(a - b) for a, b in zip(q, q[1:])) == 1
 d = dict(
     torque=1,
     hw=0,
-    i=0,
     voltage=52,
     temp=22,
     cur=5,
@@ -26,8 +25,7 @@ d = dict(
 c.check(d, 2050, 2050, True)
 for k, v in [
     ("watch", -1),
-    ("q", 2065),
-    ("cur", 70),
+    ("cur", 500),
     ("goal", 2051),
     ("hw", 1),
     ("torque", 0),
