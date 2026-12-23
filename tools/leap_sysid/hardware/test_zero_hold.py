@@ -341,6 +341,26 @@ class TestGroup(unittest.TestCase):
         self.assertEqual(sum(item[0] == 116 for item in b.writes), 0)
         self.assertTrue(all(not r["torque"] for r in b.rows))
 
+    def test_enable_goal_change_requires_nearby_position(self):
+        for shift, position_shift, succeeds in [(2, 2, True), (3, 3, False), (2, -1, False)]:
+            with self.subTest(shift=shift, position_shift=position_shift):
+                b = Group()
+
+                def change_on_enable(a, values):
+                    if a == 64 and values[0]:
+                        b.rows[15]["goal"] += shift
+                        b.rows[15]["q"] += position_shift
+
+                b.inject = change_on_enable
+                if succeeds:
+                    trial(b)
+                    self.assertTrue(any(item[0] == 116 for item in b.writes))
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "enable goal"):
+                        trial(b)
+                    self.assertFalse(any(item[0] == 116 for item in b.writes))
+                self.assertTrue(all(not r["torque"] for r in b.rows))
+
     def test_fault_after_goal(self):
         for fault in ["current", "lost", "interrupt", "goal"]:
             b = Group()

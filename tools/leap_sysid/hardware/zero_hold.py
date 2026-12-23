@@ -221,6 +221,11 @@ def check_rest(r, target, checks=FULL):
     guard(r, target, False, None, checks)
 
 
+def check_enabled_goal(r, previous_goal):
+    require(abs(r["goal"] - previous_goal) <= 2, "enable goal changed")
+    require(abs(r["goal"] - r["q"]) <= 2, "enable goal away from position")
+
+
 def timing(checks, read_ms, end, last):
     require(
         not checks.read_deadline or read_ms < STOP.max_transaction_ms, "read deadline"
@@ -259,11 +264,13 @@ def replay(path, checks):
                 if stage == "preload" and r.get("initial_goal") is not None:
                     require(r["goal"] == r["initial_goal"], "preload goal readback")
             else:
+                if stage == "enabled":
+                    check_enabled_goal(r, r.get("initial_goal", start))
                 guard(
                     r,
                     target,
                     True,
-                    target if stage == "hold" else r.get("initial_goal", start),
+                    target if stage == "hold" else None,
                     checks,
                 )
             count += 1
@@ -384,7 +391,8 @@ def run(bus, arm, events):
             "enable write deadline",
         )
         r = sample("enabled", previous_goal)
-        guard(r, target, True, previous_goal)
+        check_enabled_goal(r, previous_goal)
+        guard(r, target, True, None)
         require(all(r[k] == v for _, _, k, v in SETTINGS), "enable mismatch")
         sent = clock()
         bus.set(116, 4, target)
@@ -437,7 +445,6 @@ def validate_all(frame, old, targets, previous, checks):
         try:
             last = None if previous is None else previous["t"]
             timing(checks, frame["read_ms"], frame["t"], last)
-            q = old[i]["q"]
             if stage in ("rest", "preload"):
                 check_rest(r, targets[i], checks)
                 if stage == "preload":
@@ -445,11 +452,13 @@ def validate_all(frame, old, targets, previous, checks):
                         r["goal"] == r["q"], "initial goal not at measured position"
                     )
             else:
-                goal = (
-                    frame["initial_goals"][i]
-                    if stage == "enabled" and "initial_goals" in frame
-                    else (q if stage == "enabled" else targets[i])
-                )
+                goal = targets[i]
+                if stage == "enabled":
+                    previous_goal = frame.get(
+                        "initial_goals", [row["q"] for row in old]
+                    )[i]
+                    check_enabled_goal(r, previous_goal)
+                    goal = None
                 guard(r, targets[i], True, goal, checks)
             if stage == "rest":
                 require(r["watch"] == 0, "watchdog not clear")
