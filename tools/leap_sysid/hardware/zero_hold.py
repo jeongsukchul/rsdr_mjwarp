@@ -21,8 +21,6 @@ ZERO = tuple(0 if i == 13 else 2048 for i in range(16))
 @dataclass(frozen=True)
 class Limits:
     # Trial limits, not manufacturer ratings. Full limits always apply when torque can be enabled.
-    enable_error_ticks: int = 2
-    profile_travel_ticks: int = 6
     current_raw_exclusive: int = 70
     velocity_raw: int = 8
     temp_c_exclusive: int = 38
@@ -45,7 +43,6 @@ STOP = Limits()
 class Checks:
     """False skips one diagnostic stop in --check and --replay only."""
 
-    profile_travel: bool = True
     current: bool = True
     velocity: bool = True
     temperature: bool = True
@@ -212,11 +209,6 @@ def guard(r, target, enabled, goal, checks=FULL):
     require(not checks.velocity or abs(r["v"]) <= STOP.velocity_raw, "velocity")
     if not enabled:
         return
-    require(
-        not checks.profile_travel
-        or abs(r["traj"] - target) <= STOP.profile_travel_ticks,
-        "profile travel",
-    )
 
 
 def check_rest(r, target, checks=FULL):
@@ -377,35 +369,26 @@ def run(bus, arm, events):
         r = sample("preload")
         check_rest(r, target)
         require(all(r[k] == v for _, _, k, v in SETTINGS), "preload mismatch")
-        initial_goal = r["q"]
+        initial_goal = target
         sent = clock()
-        bus.set(116, 4, initial_goal)
+        bus.set(116, 4, target)
         require(
-            (clock() - sent) * 1000 < STOP.max_transaction_ms, "preload write deadline"
+            (clock() - sent) * 1000 < STOP.max_transaction_ms, "goal write deadline"
         )
         r = sample("preload", initial_goal)
         check_rest(r, target)
-        require(
-            r["goal"] == initial_goal and all(r[k] == v for _, _, k, v in SETTINGS),
-            "preload goal readback",
-        )
+        require(r["goal"] == target, "preload goal readback")
         enabled = clock()
         bus.set(64, 1, 1)
         require(
             (clock() - enabled) * 1000 < STOP.max_transaction_ms,
             "enable write deadline",
         )
-        r = sample("enabled", initial_goal)
-        guard(r, target, True, initial_goal)
+        r = sample("enabled", target)
+        guard(r, target, True, target)
         require(
-            abs(r["q"] - target) <= STOP.enable_error_ticks
-            and all(r[k] == v for _, _, k, v in SETTINGS),
+            all(r[k] == v for _, _, k, v in SETTINGS),
             "enable mismatch",
-        )
-        sent = clock()
-        bus.set(116, 4, target)
-        require(
-            (clock() - sent) * 1000 < STOP.max_transaction_ms, "goal write deadline"
         )
         begin = clock()
         j = 0
@@ -469,8 +452,8 @@ def validate_all(frame, old, targets, previous, checks):
                 require(all(r[k] == v for _, _, k, v in SETTINGS), "settings mismatch")
             if stage == "enabled":
                 require(
-                    abs(r["q"] - targets[i]) <= STOP.enable_error_ticks,
-                    "enable mismatch",
+                    r["goal"] == targets[i],
+                    "enable goal mismatch",
                 )
         except RuntimeError as exc:
             raise RuntimeError(f"ID {i} {stage}: {exc}") from exc
@@ -615,14 +598,12 @@ def run_all(bus, arm, events):
                 ("setup readback", k),
             )
         previous = None
-        rows = sample("preload")
-        initial_goals = [r["q"] for r in rows]
-        send(116, 4, initial_goals)
-        sample("preload", initial_goals)
+        sample("preload")
+        send(116, 4, targets)
+        sample("preload", targets)
         enabled = clock()
         send(64, 1, [1] * 16)
-        sample("enabled", initial_goals)
-        send(116, 4, targets)
+        sample("enabled", targets)
         begin = clock()
         while True:
             before = clock()

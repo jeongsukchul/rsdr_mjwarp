@@ -39,11 +39,7 @@ class Fake:
 
     def sample(self, i):
         self.r["tick"] += 1
-        if (
-            self.fault
-            and sum(a == 116 for a, _ in self.writes) >= 2
-            and self.r["torque"]
-        ):
+        if self.fault and self.r["torque"]:
             self.fault(self)
         return dict(self.r)
 
@@ -75,7 +71,6 @@ class Test(unittest.TestCase):
             "temperature": {"temp": 38},
             "voltage_min": {"voltage": 47},
             "voltage_max": {"voltage": 56},
-            "profile_travel": {"q": 2050, "traj": 2055},
         }
         for name, changes in cases.items():
             with self.subTest(name=name):
@@ -126,10 +121,9 @@ class Test(unittest.TestCase):
             b = Fake(q)
             trial(b, False)
             self.assertEqual(b.writes, [])
-            with self.assertRaisesRegex(RuntimeError, "profile travel|enable mismatch"):
-                trial(b)
+            trial(b)
             self.assertEqual(
-                [value for address, value in b.writes if address == 116], [q]
+                [value for address, value in b.writes if address == 116], [2048]
             )
             self.assertEqual(b.r["torque"], 0)
 
@@ -138,7 +132,7 @@ class Test(unittest.TestCase):
             b = Fake(q)
             b.axis = axis
             trial(b)
-            self.assertEqual([v for a, v in b.writes if a == 116], [q, target])
+            self.assertEqual([v for a, v in b.writes if a == 116], [target])
             self.assertEqual(b.r["torque"], 0)
             self.assertEqual(b.r["p"], 2100)
             self.assertEqual(b.r["gc"], 2352)
@@ -150,7 +144,6 @@ class Test(unittest.TestCase):
             "v": 9,
             "temp": 38,
             "voltage": 47,
-            "traj": 2055,
             "hw": 1,
             "watch": -1,
             "goal": 2070,
@@ -231,7 +224,11 @@ class TestGroup(unittest.TestCase):
         self.assertEqual([v for a, v in b.writes if a == 64], [[1] * 16, [0] * 16])
         self.assertEqual(
             [v for a, v in b.writes if a == 116],
-            [[r["q"] for r in events[0]["rows"]], [2048] * 13 + [4096, 2048, 2048]],
+            [[2048] * 13 + [4096, 2048, 2048]],
+        )
+        self.assertLess(
+            next(i for i, (a, v) in enumerate(b.writes) if a == 116),
+            next(i for i, (a, v) in enumerate(b.writes) if a == 64 and v == [1] * 16),
         )
         self.assertEqual([r["p"] for r in b.rows], list(range(2000, 2016)))
         self.assertTrue(events[-1]["restored"])
@@ -276,6 +273,41 @@ class TestGroup(unittest.TestCase):
             trial(bus)
         self.assertNotIn((64, [1] * 16), bus.writes)
 
+    def test_direct_zero_is_preloaded_before_enable_for_far_axes(self):
+        b = Group()
+        positions = [
+            1839,
+            1954,
+            1806,
+            2105,
+            1822,
+            2140,
+            1778,
+            1962,
+            1848,
+            2179,
+            1944,
+            2053,
+            1816,
+            3900,
+            1667,
+            2162,
+        ]
+        for row, q in zip(b.rows, positions, strict=True):
+            row.update(q=q, goal=q, traj=q)
+        with (
+            patch.object(z, "clock", lambda: b.t),
+            patch.object(z.time, "sleep", b.sleep),
+        ):
+            z.run(b, True, [])
+        goal_index = next(i for i, (a, _) in enumerate(b.writes) if a == 116)
+        enable_index = next(
+            i for i, (a, v) in enumerate(b.writes) if a == 64 and v == [1] * 16
+        )
+        self.assertLess(goal_index, enable_index)
+        self.assertEqual(b.writes[goal_index][1], [2048] * 13 + [4096, 2048, 2048])
+        self.assertEqual(b.r["torque"], 0)
+
     def test_partial_enable(self):
         b = Group()
 
@@ -294,15 +326,15 @@ class TestGroup(unittest.TestCase):
             b = Group()
 
             def fail(a, v, kind=fault, bus=b):
-                if a == 116 and bus.rows[0]["torque"]:
+                if a == 64 and v[0]:
+                    if kind == "lost":
+                        raise TimeoutError
+                    if kind == "interrupt":
+                        raise KeyboardInterrupt
                     if kind == "current":
                         bus.rows[8]["cur"] = 70
-                    elif kind == "lost":
-                        raise TimeoutError
-                    elif kind == "interrupt":
-                        raise KeyboardInterrupt
-                    else:
-                        bus.rows[4]["goal"] += 1
+                if a == 64 and v[0] and kind == "goal":
+                    bus.rows[4]["goal"] += 1
 
             b.inject = fail
             with self.assertRaises((RuntimeError, TimeoutError, KeyboardInterrupt)):
@@ -359,13 +391,9 @@ class TestFailureLocation(unittest.TestCase):
         import io
         from pathlib import Path
 
-        for b, expected in [(Fake(2051), "run"), (Group(), "guard")]:
-            if isinstance(b, Group):
-                b.inject = lambda a, _v, b=b: (
-                    b.rows[8].update(cur=70)
-                    if a == 116 and b.rows[0]["torque"]
-                    else None
-                )
+        bad = Fake()
+        bad.fault = lambda bus: bus.r.update(cur=70)
+        for b, expected in [(bad, "guard")]:
             events = []
             with patch.object(z.sys, "stderr", new_callable=io.StringIO) as err:
                 try:
@@ -384,7 +412,6 @@ class TestFailureLocation(unittest.TestCase):
             self.assertIn(f"zero_hold.py:{event['line']}", err.getvalue())
             self.assertIn("Traceback", event["traceback"])
             if expected == "guard":
-                self.assertIn("ID 8 hold", event["reason"])
                 self.assertIn("current", event["traceback"])
 
 

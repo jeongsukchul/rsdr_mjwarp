@@ -198,17 +198,15 @@ def run(log, block):
             check(d, base, base, True)
             require(abs(d["q"] - base) <= 2, "preload drift")
             time.sleep(0.006)
-        target = base
-        for step in range(40):
-            nxt = target + max(-1, min(1, CENTER - target))
-            if nxt != target:
-                wr(116, 4, nxt)
-            target = nxt
-            d = sample()
-            check(d, CENTER, target, True)
-            require(clock() - enabled < 1.0, "recenter deadline")
-            time.sleep(0.013)
-        require(d["goal"] == CENTER and abs(d["q"] - CENTER) <= 10, "recenter")
+        setparam(116, 4, CENTER)
+        d = sample()
+        check(d, CENTER, CENTER, False)
+        require(d["goal"] == CENTER, "direct zero preload")
+        enabled = clock()
+        setparam(64, 1, 1)
+        d = sample()
+        check(d, CENTER, CENTER, True)
+        require(clock() - enabled < 1.0, "enable deadline")
         base = CENTER
         emit("begin", base=base, settings=settings)
         begin = clock()
