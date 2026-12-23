@@ -56,6 +56,8 @@ class CoverageSysIDTest(unittest.TestCase):
         self.assertEqual(len([x for x in events if x["event"] == "recovery"]), 1601)
         self.assertTrue(events[-1]["restored"])
         self.assertTrue(all(not row["torque"] for row in bus.rows))
+        self.assertEqual([values for address, values in bus.writes if address == 64],
+                         [[1] * 16, [0] * 16])
 
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         from analyze_multi_sysid import analyze
