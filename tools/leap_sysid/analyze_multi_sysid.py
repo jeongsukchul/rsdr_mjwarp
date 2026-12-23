@@ -42,6 +42,9 @@ def analyze(path):
               "trajectory_position_rmse_ticks": np.sqrt(np.mean((traj-q)**2, axis=0)).tolist(),
               "peak_abs_current_raw": np.max(np.abs(cur), axis=0).astype(int).tolist(),
               "peak_abs_trajectory_offset_ticks": np.max(np.abs(traj-center), axis=0).tolist(),
+              "position_range_ticks": (np.max(q, axis=0)-np.min(q, axis=0)).tolist(),
+              "peak_abs_position_offset_ticks": np.max(np.abs(q-center), axis=0).tolist(),
+              "peak_temperature_c": max(r["temp"] for s in samples for r in s["rows"]),
               "model": None}
     if rank == x.shape[1]:
         weights = np.linalg.lstsq(x[:split], y[:split], rcond=None)[0]

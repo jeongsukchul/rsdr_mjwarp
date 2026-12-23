@@ -1,0 +1,348 @@
+[
+  {
+    "log": "tools/leap_sysid/new_logs/axis3_20261223_202252_00.jsonl",
+    "axis": 3,
+    "amplitude_ticks": 10,
+    "frequency_hz": 0.4,
+    "samples": 641,
+    "reason": "complete",
+    "off_verified": true,
+    "post_torque_off": true,
+    "ranges": {
+      "cmd": [
+        2036,
+        2056
+      ],
+      "traj": [
+        2036,
+        2057
+      ],
+      "q": [
+        2039,
+        2054
+      ],
+      "cur": [
+        -19,
+        15
+      ],
+      "v": [
+        -3,
+        3
+      ],
+      "temp": [
+        20,
+        22
+      ]
+    },
+    "peak_abs_current_raw": 19,
+    "cmd_q_rmse_ticks": 3.8442777135432804,
+    "cmd_traj_rmse_ticks": 1.0509634536782135,
+    "traj_q_rmse_ticks": 3.5488566856596244,
+    "worst_sample": {
+      "sec": 2.5626547057181597,
+      "cmd": 2048,
+      "traj": 2046,
+      "q": 2041,
+      "cur": 11,
+      "v": 1
+    }
+  },
+  {
+    "log": "tools/leap_sysid/new_logs/axis3_20261223_202424_01.jsonl",
+    "axis": 3,
+    "amplitude_ticks": 11,
+    "frequency_hz": 0.4,
+    "samples": 641,
+    "reason": "complete",
+    "off_verified": true,
+    "post_torque_off": true,
+    "ranges": {
+      "cmd": [
+        2035,
+        2057
+      ],
+      "traj": [
+        2035,
+        2058
+      ],
+      "q": [
+        2038,
+        2054
+      ],
+      "cur": [
+        -14,
+        17
+      ],
+      "v": [
+        -3,
+        4
+      ],
+      "temp": [
+        20,
+        21
+      ]
+    },
+    "peak_abs_current_raw": 17,
+    "cmd_q_rmse_ticks": 4.277977564653858,
+    "cmd_traj_rmse_ticks": 1.5560259794341311,
+    "traj_q_rmse_ticks": 3.6236784131334936,
+    "worst_sample": {
+      "sec": 0.2625822126865387,
+      "cmd": 2053,
+      "traj": 2049,
+      "q": 2043,
+      "cur": 13,
+      "v": 1
+    }
+  },
+  {
+    "log": "tools/leap_sysid/new_logs/axis3_20261223_202433_02.jsonl",
+    "axis": 3,
+    "amplitude_ticks": 12,
+    "frequency_hz": 0.4,
+    "samples": 641,
+    "reason": "complete",
+    "off_verified": true,
+    "post_torque_off": true,
+    "ranges": {
+      "cmd": [
+        2034,
+        2058
+      ],
+      "traj": [
+        2034,
+        2059
+      ],
+      "q": [
+        2036,
+        2056
+      ],
+      "cur": [
+        -22,
+        22
+      ],
+      "v": [
+        -3,
+        4
+      ],
+      "temp": [
+        20,
+        21
+      ]
+    },
+    "peak_abs_current_raw": 22,
+    "cmd_q_rmse_ticks": 4.221259617852289,
+    "cmd_traj_rmse_ticks": 1.6668746620083807,
+    "traj_q_rmse_ticks": 3.572515992241405,
+    "worst_sample": {
+      "sec": 0.27514910977333784,
+      "cmd": 2054,
+      "traj": 2047,
+      "q": 2043,
+      "cur": 10,
+      "v": 1
+    }
+  },
+  {
+    "log": "tools/leap_sysid/new_logs/axis3_20261223_202449_03.jsonl",
+    "axis": 3,
+    "amplitude_ticks": 10,
+    "frequency_hz": 0.6,
+    "samples": 441,
+    "reason": "complete",
+    "off_verified": true,
+    "post_torque_off": true,
+    "ranges": {
+      "cmd": [
+        2036,
+        2056
+      ],
+      "traj": [
+        2036,
+        2057
+      ],
+      "q": [
+        2039,
+        2053
+      ],
+      "cur": [
+        -14,
+        23
+      ],
+      "v": [
+        -3,
+        4
+      ],
+      "temp": [
+        20,
+        22
+      ]
+    },
+    "peak_abs_current_raw": 23,
+    "cmd_q_rmse_ticks": 4.824117416018956,
+    "cmd_traj_rmse_ticks": 2.251227934013869,
+    "traj_q_rmse_ticks": 3.770634837110315,
+    "worst_sample": {
+      "sec": 0.2751533528789878,
+      "cmd": 2055,
+      "traj": 2047,
+      "q": 2043,
+      "cur": 12,
+      "v": 1
+    }
+  },
+  {
+    "log": "tools/leap_sysid/new_logs/axis3_20261223_202456_04.jsonl",
+    "axis": 3,
+    "amplitude_ticks": 11,
+    "frequency_hz": 0.6,
+    "samples": 441,
+    "reason": "complete",
+    "off_verified": true,
+    "post_torque_off": true,
+    "ranges": {
+      "cmd": [
+        2035,
+        2057
+      ],
+      "traj": [
+        2035,
+        2058
+      ],
+      "q": [
+        2038,
+        2054
+      ],
+      "cur": [
+        -15,
+        23
+      ],
+      "v": [
+        -4,
+        4
+      ],
+      "temp": [
+        20,
+        22
+      ]
+    },
+    "peak_abs_current_raw": 23,
+    "cmd_q_rmse_ticks": 5.357513214711187,
+    "cmd_traj_rmse_ticks": 2.6781216553597837,
+    "traj_q_rmse_ticks": 3.8110116142317807,
+    "worst_sample": {
+      "sec": 0.287652088329196,
+      "cmd": 2056,
+      "traj": 2047,
+      "q": 2042,
+      "cur": 11,
+      "v": 1
+    }
+  },
+  {
+    "log": "tools/leap_sysid/new_logs/axis3_20261223_202503_05.jsonl",
+    "axis": 3,
+    "amplitude_ticks": 12,
+    "frequency_hz": 0.6,
+    "samples": 441,
+    "reason": "complete",
+    "off_verified": true,
+    "post_torque_off": true,
+    "ranges": {
+      "cmd": [
+        2034,
+        2058
+      ],
+      "traj": [
+        2034,
+        2059
+      ],
+      "q": [
+        2037,
+        2055
+      ],
+      "cur": [
+        -13,
+        22
+      ],
+      "v": [
+        -3,
+        4
+      ],
+      "temp": [
+        20,
+        22
+      ]
+    },
+    "peak_abs_current_raw": 22,
+    "cmd_q_rmse_ticks": 6.292204441584355,
+    "cmd_traj_rmse_ticks": 3.547539148988414,
+    "traj_q_rmse_ticks": 3.90418114147993,
+    "worst_sample": {
+      "sec": 0.3501419648528099,
+      "cmd": 2058,
+      "traj": 2046,
+      "q": 2043,
+      "cur": 7,
+      "v": 1
+    }
+  },
+  {
+    "log": "tools/leap_sysid/new_logs/axis3_20261223_202522_06.jsonl",
+    "axis": 3,
+    "amplitude_ticks": 10,
+    "frequency_hz": 0.8,
+    "samples": 341,
+    "reason": "complete",
+    "off_verified": true,
+    "post_torque_off": true,
+    "ranges": {
+      "cmd": [
+        2036,
+        2056
+      ],
+      "traj": [
+        2025,
+        2056
+      ],
+      "q": [
+        2028,
+        2052
+      ],
+      "cur": [
+        -18,
+        13
+      ],
+      "v": [
+        -3,
+        4
+      ],
+      "temp": [
+        20,
+        22
+      ]
+    },
+    "peak_abs_current_raw": 18,
+    "cmd_q_rmse_ticks": 9.976071077077256,
+    "cmd_traj_rmse_ticks": 9.151061986669687,
+    "traj_q_rmse_ticks": 3.2873167801267993,
+    "worst_sample": {
+      "sec": 3.837651502341032,
+      "cmd": 2046,
+      "traj": 2025,
+      "q": 2028,
+      "cur": -10,
+      "v": -3
+    }
+  },
+  {
+    "log": "tools/leap_sysid/new_logs/axis3_20261223_202527_07.jsonl",
+    "axis": 3,
+    "amplitude_ticks": 11,
+    "frequency_hz": 0.8,
+    "samples": 0,
+    "reason": "RuntimeError('initial')",
+    "off_verified": null,
+    "post_torque_off": true
+  }
+]
