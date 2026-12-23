@@ -2,11 +2,66 @@
   "log": "tools/leap_sysid/new_logs/multi_sysid_1798025483166943803.jsonl",
   "seed": 17,
   "samples": 800,
+  "amplitudes_ticks": [
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4
+  ],
   "duration_seconds": 9.984727199189365,
   "input_rank": 16,
   "input_condition": 13.107108487065654,
   "regression_rank": 31,
   "regression_columns": 33,
+  "regression_condition": null,
+  "heldout_persistence_rmse_ticks": [
+    0.0,
+    0.14433756729740643,
+    0.18257418583505536,
+    0.19364916731037085,
+    0.0,
+    0.06454972243679027,
+    0.0,
+    0.06454972243679027,
+    0.0,
+    0.22360679774997896,
+    0.22360679774997896,
+    0.1707825127659933,
+    0.19364916731037085,
+    0.19364916731037085,
+    0.2140872096444188,
+    0.4743416490252569
+  ],
+  "heldout_center_rmse_ticks": [
+    0.0,
+    1.6469669092000603,
+    3.095022886291258,
+    1.5890248582070703,
+    0.0,
+    1.9716744153130354,
+    2.0,
+    0.6454972243679028,
+    0.0,
+    0.30276503540974914,
+    1.724818831066034,
+    0.8190441583537076,
+    0.4699290726623895,
+    0.8563488385776752,
+    1.6733200530681511,
+    1.7368553960150703
+  ],
   "command_position_rmse_ticks": [
     2.9748949561287032,
     3.4256386265921277,
@@ -57,6 +112,42 @@
     16,
     16,
     19,
+    17,
+    20,
+    16
+  ],
+  "min_current_raw": [
+    -11,
+    -12,
+    -16,
+    -15,
+    -18,
+    -15,
+    -15,
+    -13,
+    -19,
+    -16,
+    -10,
+    -15,
+    -19,
+    -12,
+    -17,
+    -15
+  ],
+  "max_current_raw": [
+    11,
+    18,
+    20,
+    13,
+    13,
+    14,
+    22,
+    16,
+    19,
+    16,
+    16,
+    16,
+    11,
     17,
     20,
     16
@@ -116,5 +207,265 @@
     2.0
   ],
   "peak_temperature_c": 24,
-  "model": null
+  "model": null,
+  "regularized_diagnostic": null,
+  "at_extreme_commands": [
+    [
+      {
+        "command_offset_ticks": -4.0,
+        "samples": 128,
+        "mean_current_raw": -9.8515625,
+        "mean_trajectory_offset_ticks": -3.9375,
+        "mean_position_offset_ticks": 0.0
+      },
+      {
+        "command_offset_ticks": 4.0,
+        "samples": 208,
+        "mean_current_raw": 8.774038461538462,
+        "mean_trajectory_offset_ticks": 3.8846153846153846,
+        "mean_position_offset_ticks": 0.0
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -4.0,
+        "samples": 152,
+        "mean_current_raw": -2.039473684210526,
+        "mean_trajectory_offset_ticks": -2.9473684210526314,
+        "mean_position_offset_ticks": -2.151315789473684
+      },
+      {
+        "command_offset_ticks": 4.0,
+        "samples": 152,
+        "mean_current_raw": 14.368421052631579,
+        "mean_trajectory_offset_ticks": 4.842105263157895,
+        "mean_position_offset_ticks": -1.486842105263158
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -4.0,
+        "samples": 216,
+        "mean_current_raw": -1.5833333333333333,
+        "mean_trajectory_offset_ticks": -3.8472222222222223,
+        "mean_position_offset_ticks": -3.287037037037037
+      },
+      {
+        "command_offset_ticks": 4.0,
+        "samples": 80,
+        "mean_current_raw": 12.1375,
+        "mean_trajectory_offset_ticks": 4.75,
+        "mean_position_offset_ticks": -0.7375
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -4.0,
+        "samples": 192,
+        "mean_current_raw": -6.520833333333333,
+        "mean_trajectory_offset_ticks": -3.8958333333333335,
+        "mean_position_offset_ticks": -1.4010416666666667
+      },
+      {
+        "command_offset_ticks": 4.0,
+        "samples": 88,
+        "mean_current_raw": 7.511363636363637,
+        "mean_trajectory_offset_ticks": 3.8636363636363638,
+        "mean_position_offset_ticks": 0.6704545454545454
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -4.0,
+        "samples": 136,
+        "mean_current_raw": -8.191176470588236,
+        "mean_trajectory_offset_ticks": -3.8823529411764706,
+        "mean_position_offset_ticks": -0.6617647058823529
+      },
+      {
+        "command_offset_ticks": 4.0,
+        "samples": 256,
+        "mean_current_raw": 8.91015625,
+        "mean_trajectory_offset_ticks": 3.953125,
+        "mean_position_offset_ticks": 0.0
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -4.0,
+        "samples": 48,
+        "mean_current_raw": -11.5,
+        "mean_trajectory_offset_ticks": -2.8333333333333335,
+        "mean_position_offset_ticks": 1.7708333333333333
+      },
+      {
+        "command_offset_ticks": 4.0,
+        "samples": 272,
+        "mean_current_raw": 6.981617647058823,
+        "mean_trajectory_offset_ticks": 4.911764705882353,
+        "mean_position_offset_ticks": 1.8933823529411764
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -4.0,
+        "samples": 120,
+        "mean_current_raw": -0.8833333333333333,
+        "mean_trajectory_offset_ticks": -2.933333333333333,
+        "mean_position_offset_ticks": -2.6166666666666667
+      },
+      {
+        "command_offset_ticks": 4.0,
+        "samples": 376,
+        "mean_current_raw": 15.88563829787234,
+        "mean_trajectory_offset_ticks": 4.968085106382978,
+        "mean_position_offset_ticks": -2.002659574468085
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -4.0,
+        "samples": 136,
+        "mean_current_raw": -1.6397058823529411,
+        "mean_trajectory_offset_ticks": -2.8823529411764706,
+        "mean_position_offset_ticks": -2.3161764705882355
+      },
+      {
+        "command_offset_ticks": 4.0,
+        "samples": 256,
+        "mean_current_raw": 8.3046875,
+        "mean_trajectory_offset_ticks": 3.953125,
+        "mean_position_offset_ticks": 0.26953125
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -4.0,
+        "samples": 240,
+        "mean_current_raw": -7.775,
+        "mean_trajectory_offset_ticks": -2.9166666666666665,
+        "mean_position_offset_ticks": 0.0
+      },
+      {
+        "command_offset_ticks": 4.0,
+        "samples": 96,
+        "mean_current_raw": 10.625,
+        "mean_trajectory_offset_ticks": 4.875,
+        "mean_position_offset_ticks": 0.0
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -4.0,
+        "samples": 304,
+        "mean_current_raw": -9.796052631578947,
+        "mean_trajectory_offset_ticks": -3.8552631578947367,
+        "mean_position_offset_ticks": 0.006578947368421052
+      },
+      {
+        "command_offset_ticks": 4.0,
+        "samples": 120,
+        "mean_current_raw": 8.866666666666667,
+        "mean_trajectory_offset_ticks": 4.933333333333334,
+        "mean_position_offset_ticks": 0.9583333333333334
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -4.0,
+        "samples": 136,
+        "mean_current_raw": -2.1911764705882355,
+        "mean_trajectory_offset_ticks": -2.911764705882353,
+        "mean_position_offset_ticks": -2.1911764705882355
+      },
+      {
+        "command_offset_ticks": 4.0,
+        "samples": 184,
+        "mean_current_raw": 9.201086956521738,
+        "mean_trajectory_offset_ticks": 4.891304347826087,
+        "mean_position_offset_ticks": 0.782608695652174
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -4.0,
+        "samples": 296,
+        "mean_current_raw": -8.547297297297296,
+        "mean_trajectory_offset_ticks": -2.9594594594594597,
+        "mean_position_offset_ticks": 0.2972972972972973
+      },
+      {
+        "command_offset_ticks": 4.0,
+        "samples": 112,
+        "mean_current_raw": 8.848214285714286,
+        "mean_trajectory_offset_ticks": 4.857142857142857,
+        "mean_position_offset_ticks": 0.9196428571428571
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -4.0,
+        "samples": 64,
+        "mean_current_raw": -9.546875,
+        "mean_trajectory_offset_ticks": -3.75,
+        "mean_position_offset_ticks": -0.046875
+      },
+      {
+        "command_offset_ticks": 4.0,
+        "samples": 272,
+        "mean_current_raw": 7.283088235294118,
+        "mean_trajectory_offset_ticks": 3.9411764705882355,
+        "mean_position_offset_ticks": 0.8235294117647058
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -4.0,
+        "samples": 48,
+        "mean_current_raw": -2.2916666666666665,
+        "mean_trajectory_offset_ticks": -2.8333333333333335,
+        "mean_position_offset_ticks": -2.0833333333333335
+      },
+      {
+        "command_offset_ticks": 4.0,
+        "samples": 344,
+        "mean_current_raw": 9.043604651162791,
+        "mean_trajectory_offset_ticks": 5.0,
+        "mean_position_offset_ticks": -0.014534883720930232
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -4.0,
+        "samples": 152,
+        "mean_current_raw": -3.75,
+        "mean_trajectory_offset_ticks": -2.8947368421052633,
+        "mean_position_offset_ticks": -1.6513157894736843
+      },
+      {
+        "command_offset_ticks": 4.0,
+        "samples": 256,
+        "mean_current_raw": 10.140625,
+        "mean_trajectory_offset_ticks": 4.953125,
+        "mean_position_offset_ticks": 0.43359375
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -4.0,
+        "samples": 152,
+        "mean_current_raw": -6.75,
+        "mean_trajectory_offset_ticks": -3.8947368421052633,
+        "mean_position_offset_ticks": -1.3157894736842106
+      },
+      {
+        "command_offset_ticks": 4.0,
+        "samples": 200,
+        "mean_current_raw": 7.25,
+        "mean_trajectory_offset_ticks": 4.92,
+        "mean_position_offset_ticks": 1.65
+      }
+    ]
+  ],
+  "mean_heldout_persistence_rmse_ticks": 0.14646147917954885
 }

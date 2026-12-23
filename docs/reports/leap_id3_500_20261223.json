@@ -45,6 +45,15 @@
       "q": 2041,
       "cur": 11,
       "v": 1
+    },
+    "first_trajectory_outside_command_range": {
+      "sec": 0.5501464009284973,
+      "cmd": 2056,
+      "traj": 2057,
+      "q": 2052,
+      "gv": 1,
+      "cur": 11,
+      "v": 1
     }
   },
   {
@@ -93,6 +102,15 @@
       "q": 2043,
       "cur": 13,
       "v": 1
+    },
+    "first_trajectory_outside_command_range": {
+      "sec": 0.5376402018591762,
+      "cmd": 2057,
+      "traj": 2058,
+      "q": 2052,
+      "gv": 1,
+      "cur": 13,
+      "v": 2
     }
   },
   {
@@ -141,6 +159,15 @@
       "q": 2043,
       "cur": 10,
       "v": 1
+    },
+    "first_trajectory_outside_command_range": {
+      "sec": 0.5751618565991521,
+      "cmd": 2058,
+      "traj": 2059,
+      "q": 2054,
+      "gv": 1,
+      "cur": 12,
+      "v": 3
     }
   },
   {
@@ -188,6 +215,15 @@
       "traj": 2047,
       "q": 2043,
       "cur": 12,
+      "v": 1
+    },
+    "first_trajectory_outside_command_range": {
+      "sec": 2.0501499120146036,
+      "cmd": 2056,
+      "traj": 2057,
+      "q": 2052,
+      "gv": 1,
+      "cur": 10,
       "v": 1
     }
   },
@@ -237,6 +273,15 @@
       "q": 2042,
       "cur": 11,
       "v": 1
+    },
+    "first_trajectory_outside_command_range": {
+      "sec": 2.0500921327620745,
+      "cmd": 2057,
+      "traj": 2058,
+      "q": 2053,
+      "gv": 1,
+      "cur": 12,
+      "v": 2
     }
   },
   {
@@ -284,6 +329,15 @@
       "traj": 2046,
       "q": 2043,
       "cur": 7,
+      "v": 1
+    },
+    "first_trajectory_outside_command_range": {
+      "sec": 2.075069279409945,
+      "cmd": 2058,
+      "traj": 2059,
+      "q": 2054,
+      "gv": 1,
+      "cur": 12,
       "v": 1
     }
   },
@@ -333,6 +387,15 @@
       "q": 2028,
       "cur": -10,
       "v": -3
+    },
+    "first_trajectory_outside_command_range": {
+      "sec": 3.550147471949458,
+      "cmd": 2038,
+      "traj": 2035,
+      "q": 2039,
+      "gv": -4,
+      "cur": -9,
+      "v": -1
     }
   },
   {

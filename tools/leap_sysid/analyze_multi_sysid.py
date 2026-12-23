@@ -39,6 +39,11 @@ def analyze(path):
               "input_rank": int(np.linalg.matrix_rank(cmd-center)),
               "input_condition": float(np.linalg.cond(cmd-center)),
               "regression_rank": rank, "regression_columns": x.shape[1],
+              "regression_condition": float(np.linalg.cond(x[:split])) if rank == x.shape[1] else None,
+              "heldout_persistence_rmse_ticks": np.sqrt(np.mean(
+                  (q[split:-1]-q[split+1:])**2, axis=0)).tolist(),
+              "heldout_center_rmse_ticks": np.sqrt(np.mean(
+                  (center-q[split+1:])**2, axis=0)).tolist(),
               "command_position_rmse_ticks": np.sqrt(np.mean((cmd-q)**2, axis=0)).tolist(),
               "trajectory_position_rmse_ticks": np.sqrt(np.mean((traj-q)**2, axis=0)).tolist(),
               "peak_abs_current_raw": np.max(np.abs(cur), axis=0).astype(int).tolist(),
@@ -48,7 +53,7 @@ def analyze(path):
               "position_range_ticks": (np.max(q, axis=0)-np.min(q, axis=0)).tolist(),
               "peak_abs_position_offset_ticks": np.max(np.abs(q-center), axis=0).tolist(),
               "peak_temperature_c": max(r["temp"] for s in samples for r in s["rows"]),
-              "model": None}
+              "model": None, "regularized_diagnostic": None}
     for key in ("pwm", "gv"):
         if all(key in row for sample in samples for row in sample["rows"]):
             values = np.asarray([[row[key] for row in s["rows"]] for s in samples])
@@ -64,12 +69,68 @@ def analyze(path):
                               "mean_trajectory_offset_ticks": float(np.mean(traj[mask, i]-center[i])),
                               "mean_position_offset_ticks": float(np.mean(q[mask, i]-center[i]))})
         result["at_extreme_commands"].append(axis_rows)
+    result["mean_heldout_persistence_rmse_ticks"] = float(np.mean(
+        result["heldout_persistence_rmse_ticks"]))
     if rank == x.shape[1]:
         weights = np.linalg.lstsq(x[:split], y[:split], rcond=None)[0]
+        ols_weights = weights.copy()
         pred = x[split:] @ weights
+        model_rmse = np.sqrt(np.mean((pred-y[split:])**2, axis=0))
         result["model"] = {"type": "linear_one_step_diagnostic", "train_fraction": 0.7,
-                           "heldout_rmse_ticks": np.sqrt(np.mean((pred-y[split:])**2, axis=0)).tolist(),
+                           "heldout_rmse_ticks": model_rmse.tolist(),
+                           "mean_heldout_rmse_ticks": float(np.mean(model_rmse)),
                            "coefficients": weights.tolist()}
+        # Predict change from persistence; select regularization on a later
+        # portion of training, leaving the final 30% untouched for evaluation.
+        val_start = int(split*0.8)
+        delta = y - x[:, :16]
+        x_fit, y_fit = x[:val_start], delta[:val_start]
+        best = np.mean(delta[val_start:split]**2, axis=0)
+        selected = [None] * 16  # No correction is the persistence baseline.
+        for alpha in (0.01, 0.1, 1.0, 10.0, 100.0, 1000.0, 10000.0):
+            weights = np.linalg.solve(x_fit.T @ x_fit + alpha*np.eye(x.shape[1]),
+                                      x_fit.T @ y_fit)
+            mse = np.mean((x[val_start:split] @ weights-delta[val_start:split])**2, axis=0)
+            for i in range(16):
+                if mse[i] < best[i]:
+                    best[i] = mse[i]
+                    selected[i] = alpha
+        weights = np.zeros((x.shape[1], 16))
+        for alpha in {a for a in selected if a is not None}:
+            candidate = np.linalg.solve(x[:split].T @ x[:split] + alpha*np.eye(x.shape[1]),
+                                        x[:split].T @ delta[:split])
+            for i, value in enumerate(selected):
+                if value == alpha:
+                    weights[:, i] = candidate[:, i]
+        prediction = x[split:, :16] + x[split:] @ weights
+        ridge_rmse = np.sqrt(np.mean((prediction-y[split:])**2, axis=0))
+        result["regularized_diagnostic"] = {
+            "type": "ridge_delta_or_persistence", "selected_alpha": selected,
+            "validation_fraction_of_training": 0.2,
+            "heldout_rmse_ticks": ridge_rmse.tolist(),
+            "mean_heldout_rmse_ticks": float(np.mean(ridge_rmse)),
+            "coefficients": weights.tolist()}
+        result["multi_step_diagnostic"] = {}
+        for horizon in (8, 40):
+            errors = {"persistence": [], "linear": [], "ridge_delta": []}
+            for t in range(split, len(q)-horizon):
+                initial = q[t]-center
+                ols_state = initial.copy()
+                ridge_state = initial.copy()
+                for j in range(horizon):
+                    u = cmd[t+j]-center
+                    ols_state = np.r_[ols_state, u, 1.0] @ ols_weights
+                    ridge_state = ridge_state + np.r_[ridge_state, u, 1.0] @ weights
+                expected = q[t+horizon]-center
+                errors["persistence"].append(initial-expected)
+                errors["linear"].append(ols_state-expected)
+                errors["ridge_delta"].append(ridge_state-expected)
+            item = {}
+            for name, values in errors.items():
+                rmse = np.sqrt(np.mean(np.asarray(values)**2, axis=0))
+                item[name] = {"axis_rmse_ticks": rmse.tolist(),
+                              "mean_axis_rmse_ticks": float(np.mean(rmse))}
+            result["multi_step_diagnostic"][str(horizon)] = item
     return result
 
 

@@ -2,6 +2,7 @@
 
 import unittest
 import json
+import random
 import sys
 import tempfile
 from pathlib import Path
@@ -29,9 +30,9 @@ class MultiSysIDTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "16 amplitudes"):
             m.excitation(4, [4] * 15)
 
-    def trial(self, bus, events):
+    def trial(self, bus, events, amplitude=2):
         with patch.object(z, "clock", lambda: bus.t), patch.object(z.time, "sleep", bus.sleep):
-            m.run(bus, events)
+            m.run(bus, events, amplitude)
 
     def test_run_restores_and_records_all_frames(self):
         bus, events = Group(), []
@@ -59,7 +60,7 @@ class MultiSysIDTest(unittest.TestCase):
         from analyze_multi_sysid import analyze
 
         bus, events = Group(), []
-        self.trial(bus, events)
+        self.trial(bus, events, 4)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "run.jsonl"
             path.write_text("".join(json.dumps(e) + "\n" for e in events))
@@ -70,6 +71,18 @@ class MultiSysIDTest(unittest.TestCase):
             result = analyze(path)
             self.assertEqual(result["input_rank"], 16)
             self.assertIsNone(result["model"])
+            self.assertEqual(result["heldout_persistence_rmse_ticks"], [0.0] * 16)
+            rng = random.Random(42)
+            center = next(e["center"] for e in events if e["event"] == "design")
+            for event in events:
+                if event["event"] == "hold":
+                    for i, row in enumerate(event["rows"]):
+                        row["q"] = center[i] + rng.randint(-3, 3)
+            path.write_text("".join(json.dumps(e) + "\n" for e in events))
+            result = analyze(path)
+            self.assertEqual(result["regression_rank"], 33)
+            self.assertEqual(len(result["regularized_diagnostic"]["heldout_rmse_ticks"]), 16)
+            self.assertEqual(len(result["multi_step_diagnostic"]["40"]["persistence"]["axis_rmse_ticks"]), 16)
 
 
 if __name__ == "__main__":
