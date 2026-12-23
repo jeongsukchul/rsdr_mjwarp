@@ -76,7 +76,9 @@ def analyze(capture, duration, frequencies, sim, model, modes, profile_params, w
         wave[name] = fit_amplitude(capture.time[core], prediction[core], frequencies)
         errors[name] = dict(rmse_ticks=float(np.sqrt(np.mean(error ** 2))),
                             centered_rmse_ticks=float(np.sqrt(np.mean(np.var(error, axis=0)))),
-                            axis_rmse_ticks=np.sqrt(np.mean(error ** 2, axis=0)).tolist())
+                            axis_rmse_ticks=np.sqrt(np.mean(error ** 2, axis=0)).tolist(),
+                            axis_mean_error_ticks=np.mean(error, axis=0).tolist(),
+                            axis_centered_rmse_ticks=np.std(error, axis=0).tolist())
     if waveforms:
         np.savez_compressed(waveforms, time=capture.time, **traces)
     return dict(log=capture.name, sha256=capture.sha256, axis_frequency_hz=frequencies.tolist(),

@@ -102,20 +102,23 @@ def select(model, bank):
 
 
 def design(start, center, scale, prior_amplitudes=None, alternate=False, return_fraction=0,
-           large=False, phase_seed=None):
+           large=False, phase_seed=None, extended=False):
+    large = large or extended
     if prior_amplitudes is None:
         seconds, max_ticks = 12, 14
         frequencies = np.arange(2, 18) / seconds
     else:
         z.require(len(prior_amplitudes) == 16 and np.all(np.isfinite(prior_amplitudes)),
                   "invalid prior 16-axis amplitudes")
-        seconds, max_ticks = 24, 40 if large else 20
+        seconds, max_ticks = 24, 54 if extended else (40 if large else 20)
         frequencies = np.empty(16)
         bins = np.arange(2, 18)
+        if extended:
+            bins = np.array([3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 15, 17, 18, 20, 22, 24])
         if alternate:
             bins = bins.reshape(-1, 2)[:, ::-1].ravel()
         frequencies[np.argsort(prior_amplitudes)] = bins / seconds
-    speed_budget = .10 if large else .036
+    speed_budget = .135 if extended else (.10 if large else .036)
     travel_rate = .060 if large else .037
     amplitude = np.minimum(max_ticks, np.floor(speed_budget / (math.tau * frequencies * scale))).astype(int)
     seed = phase_seed if phase_seed is not None else (17 if alternate else 13)
@@ -197,7 +200,7 @@ def run_trial(args, model, model_hash):
     z.require((z.PROFILE_ACCEL, z.PROFILE_SPEED) == (2, 2), "requires measured profile 2/2")
     z.require(not (z.CHECKS.disabled() or z.FULL.disabled()), "all hardware checks required")
     z.STOP = replace(z.STOP, velocity_raw=VELOCITY_STOP)
-    profile_speed = 5 if args.large_excitation else 2
+    profile_speed = 7 if args.extended_excitation else (5 if args.large_excitation else 2)
     profile_rate = .04621 * profile_speed / 2
     if args.large_excitation:
         z.SETTINGS = tuple((a, n, key, profile_speed if key == "speed" else value)
@@ -220,6 +223,14 @@ def run_trial(args, model, model_hash):
             z.require(np.all(goal-start <= 100), "unexpected initial pose for recovery")
             setup = list(preparation(start, goal))
             clearance = Clearance(model, zero, scale)
+            initial_gap, pair = clearance.measure(start)
+            if MARGIN <= initial_gap < MARGIN + .0003 and set(pair) == {
+                    "th_px_collision_1", "palm_collision_10"}:
+                # Enter the safe region more directly when initial settling can
+                # consume the clearance margin. Keep every clearance threshold.
+                inward_target = min(goal[12], start[12] + 16)
+                for target in setup:
+                    target[12] = max(target[12], inward_target)
             if args.recover_thumb:
                 clearance = ThumbRecoveryClearance(model, zero, scale)
                 for i, target in enumerate(setup):
@@ -229,6 +240,7 @@ def run_trial(args, model, model_hash):
                     target[13] = start[13] + np.clip(zero[13] - start[13], -travel, travel)
             recovery = RecoveryGuard(old, setup[-1].tolist())
             sim_prep = predict_preparation(model, start, zero, scale, setup, clearance=clearance)
+            sim_prep["initial_thumb_command_ticks"] = int(setup[0][12] - start[12])
             prepared = np.asarray(sim_prep["last_ticks"])
             anchor = np.asarray(plan["anchors"][args.anchor]["q_rad"], dtype=float)
             z.require(anchor.shape == (16,) and np.all(np.isfinite(anchor)), "invalid task anchor")
@@ -242,7 +254,7 @@ def run_trial(args, model, model_hash):
             center = zero + np.rint(anchor / scale).astype(int)
             commands, design_info = design(prepared, center, scale, prior, alternate=args.alternate,
                                            return_fraction=args.return_fraction, large=args.large_excitation,
-                                           phase_seed=args.phase_seed)
+                                           phase_seed=args.phase_seed, extended=args.extended_excitation)
             nominal = screen_motion(model, prepared, commands, zero, scale)
             fitted_profile = screen_motion(model, prepared, commands, zero, scale, profile_rate)
             info = dict(preparation=sim_prep, design=design_info, nominal_pd=nominal,
@@ -289,9 +301,12 @@ def main():
                         help="Inward ID 14 angle with the corrected motor direction")
     parser.add_argument("--large-excitation", action="store_true",
                         help="Use the larger motion with speed profile 5")
+    parser.add_argument("--extended-excitation", action="store_true",
+                        help="Extend the large motion to a wider frequency band with speed profile 7")
     parser.add_argument("--phase-seed", type=int, choices=range(100), metavar="0..99")
     parser.add_argument("--arm", action="store_true")
     args = parser.parse_args()
+    args.large_excitation |= args.extended_excitation
     if args.plan and not args.port:
         parser.error("--plan requires --port")
     if args.alternate and not args.prior_summary:
