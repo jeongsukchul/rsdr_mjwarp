@@ -55,7 +55,9 @@ class MultiSysIDTest(unittest.TestCase):
             path = Path(directory) / "long.jsonl"
             events.append({"event": "complete"})
             path.write_text("".join(json.dumps(e) + "\n" for e in events))
-            self.assertEqual(analyze(path)["samples"], 144 * 80)
+            report = analyze(path)
+            self.assertEqual(report["samples"], 144 * 80)
+            self.assertEqual(report["last_second_per_epoch_samples"], 24 * 80)
 
     def trial(self, bus, events, amplitude=2):
         with patch.object(z, "clock", lambda: bus.t), patch.object(z.time, "sleep", bus.sleep):

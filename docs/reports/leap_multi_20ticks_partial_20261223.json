@@ -1,0 +1,533 @@
+{
+  "log": "tools/leap_sysid/new_logs/multi_sysid_1798026656086910236.jsonl",
+  "seed": 17,
+  "samples": 7669,
+  "status": "partial",
+  "expected_samples": 11520,
+  "abort_reason": "RuntimeError('ID 0 hold: read deadline')",
+  "excluded_failed_frames": 1,
+  "failed_frame_read_ms": 24.715909734368324,
+  "amplitudes_ticks": [
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20
+  ],
+  "duration_seconds": 95.85029889177531,
+  "max_read_ms": 8.066457696259022,
+  "max_sample_gap_ms": 20.87435871362686,
+  "input_rank": 16,
+  "input_condition": 29.319959836017524,
+  "regression_rank": 29,
+  "regression_columns": 33,
+  "regression_condition": null,
+  "heldout_persistence_rmse_ticks": [
+    0.22645540682891915,
+    0.22931600957379578,
+    0.1197563802591622,
+    0.23307553897090905,
+    0.09323021558836361,
+    0.21463207454353048,
+    0.1887767986392298,
+    0.2216056926330822,
+    0.09997826795584465,
+    0.18293089249717534,
+    0.23493274394269742,
+    0.11792793120310564,
+    0.22645540682891915,
+    0.2881100277535196,
+    0.1268068027848175,
+    0.19332628979062022
+  ],
+  "heldout_center_rmse_ticks": [
+    6.629382923675321,
+    10.47305684125575,
+    17.868866580526703,
+    15.036591613571362,
+    8.568003910124652,
+    12.255376916429576,
+    13.019725615637045,
+    15.04062295860949,
+    7.400124504161867,
+    15.600816791819755,
+    16.246084006474145,
+    13.6471967820755,
+    10.356592963824534,
+    14.450307483017767,
+    16.21062742607927,
+    16.497494311474973
+  ],
+  "command_position_rmse_ticks": [
+    9.979781359781727,
+    6.233043238167602,
+    4.443440651049904,
+    3.528676553810348,
+    11.754791389704236,
+    6.138085905124939,
+    5.849104412468349,
+    3.1996422084498986,
+    11.160565461072075,
+    3.0978521534334935,
+    2.6463919347907923,
+    5.679789417197245,
+    7.516843346091878,
+    3.210301744851687,
+    4.0025418967394355,
+    2.6721593364963216
+  ],
+  "trajectory_position_rmse_ticks": [
+    9.941450714064297,
+    6.5758758880773485,
+    4.626455922847459,
+    3.6480479724983383,
+    11.725958778329874,
+    5.921774587505305,
+    6.468868848606131,
+    2.916336779461531,
+    10.677542321498096,
+    3.1435636524626576,
+    2.8921591746678805,
+    5.1060982054615796,
+    7.428618893668062,
+    3.7448795832405217,
+    4.233518124136639,
+    2.8935339625691974
+  ],
+  "peak_abs_current_raw": [
+    49,
+    41,
+    34,
+    23,
+    48,
+    33,
+    36,
+    23,
+    47,
+    20,
+    21,
+    28,
+    34,
+    25,
+    28,
+    21
+  ],
+  "min_current_raw": [
+    -49,
+    -23,
+    -19,
+    -19,
+    -48,
+    -33,
+    -22,
+    -22,
+    -40,
+    -20,
+    -16,
+    -28,
+    -27,
+    -18,
+    -21,
+    -21
+  ],
+  "max_current_raw": [
+    29,
+    41,
+    34,
+    23,
+    36,
+    24,
+    36,
+    23,
+    47,
+    18,
+    21,
+    24,
+    34,
+    25,
+    28,
+    20
+  ],
+  "peak_abs_trajectory_offset_ticks": [
+    20.0,
+    21.0,
+    21.0,
+    21.0,
+    20.0,
+    21.0,
+    21.0,
+    20.0,
+    20.0,
+    21.0,
+    21.0,
+    21.0,
+    20.0,
+    21.0,
+    21.0,
+    21.0
+  ],
+  "position_range_ticks": [
+    17.0,
+    34.0,
+    33.0,
+    36.0,
+    14.0,
+    33.0,
+    32.0,
+    37.0,
+    15.0,
+    37.0,
+    38.0,
+    30.0,
+    26.0,
+    36.0,
+    34.0,
+    38.0
+  ],
+  "peak_abs_position_offset_ticks": [
+    11.0,
+    21.0,
+    19.0,
+    19.0,
+    10.0,
+    21.0,
+    19.0,
+    19.0,
+    9.0,
+    20.0,
+    20.0,
+    16.0,
+    14.0,
+    19.0,
+    17.0,
+    19.0
+  ],
+  "peak_temperature_c": 24,
+  "model": null,
+  "regularized_diagnostic": null,
+  "last_second_per_epoch_samples": 1269,
+  "last_second_per_epoch_command_position_rmse_ticks": [
+    11.827629897794909,
+    6.298147875897061,
+    3.979557693089034,
+    3.0990987276241877,
+    13.171625783035347,
+    6.525877445841307,
+    5.555862875660648,
+    2.4621644427423623,
+    12.505286510165995,
+    2.7145523251986017,
+    1.7397680162012996,
+    5.666805727677661,
+    8.046065168553602,
+    2.6679961225033053,
+    3.662150668354662,
+    1.7705230224568234
+  ],
+  "peak_abs_pwm_raw": [
+    96,
+    83,
+    64,
+    70,
+    92,
+    80,
+    86,
+    71,
+    75,
+    69,
+    70,
+    71,
+    79,
+    61,
+    73,
+    64
+  ],
+  "peak_abs_gv_raw": [
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2
+  ],
+  "at_extreme_commands": [
+    [
+      {
+        "command_offset_ticks": -20.0,
+        "samples": 1789,
+        "mean_current_raw": -35.377305757406376,
+        "mean_trajectory_offset_ticks": -19.98882057015092,
+        "mean_position_offset_ticks": -5.1984348798211295
+      },
+      {
+        "command_offset_ticks": 20.0,
+        "samples": 2920,
+        "mean_current_raw": 20.984246575342464,
+        "mean_trajectory_offset_ticks": 19.993150684931507,
+        "mean_position_offset_ticks": 10.981849315068493
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -20.0,
+        "samples": 2749,
+        "mean_current_raw": -2.054929065114587,
+        "mean_trajectory_offset_ticks": -18.99272462713714,
+        "mean_position_offset_ticks": -18.238632229901782
+      },
+      {
+        "command_offset_ticks": 20.0,
+        "samples": 1960,
+        "mean_current_raw": 22.931632653061225,
+        "mean_trajectory_offset_ticks": 20.989795918367346,
+        "mean_position_offset_ticks": 10.964795918367347
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -20.0,
+        "samples": 3552,
+        "mean_current_raw": -1.8724662162162162,
+        "mean_trajectory_offset_ticks": -18.995495495495497,
+        "mean_position_offset_ticks": -18.287725225225227
+      },
+      {
+        "command_offset_ticks": 20.0,
+        "samples": 1469,
+        "mean_current_raw": 16.304969366916268,
+        "mean_trajectory_offset_ticks": 20.98638529611981,
+        "mean_position_offset_ticks": 13.845473110959837
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -20.0,
+        "samples": 2749,
+        "mean_current_raw": -6.333575845762096,
+        "mean_trajectory_offset_ticks": -19.99272462713714,
+        "mean_position_offset_ticks": -17.55183703164787
+      },
+      {
+        "command_offset_ticks": 20.0,
+        "samples": 1960,
+        "mean_current_raw": 8.592857142857143,
+        "mean_trajectory_offset_ticks": 20.979591836734695,
+        "mean_position_offset_ticks": 16.182142857142857
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -20.0,
+        "samples": 2272,
+        "mean_current_raw": -37.98019366197183,
+        "mean_trajectory_offset_ticks": -19.992957746478872,
+        "mean_position_offset_ticks": -3.9933978873239435
+      },
+      {
+        "command_offset_ticks": 20.0,
+        "samples": 3061,
+        "mean_current_raw": 23.709898725906566,
+        "mean_trajectory_offset_ticks": 19.994772950016333,
+        "mean_position_offset_ticks": 9.63639333551127
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -20.0,
+        "samples": 1320,
+        "mean_current_raw": -16.428030303030305,
+        "mean_trajectory_offset_ticks": -18.984848484848484,
+        "mean_position_offset_ticks": -11.274242424242424
+      },
+      {
+        "command_offset_ticks": 20.0,
+        "samples": 3077,
+        "mean_current_raw": 9.457913552161196,
+        "mean_trajectory_offset_ticks": 20.992200194995124,
+        "mean_position_offset_ticks": 16.38219044523887
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -20.0,
+        "samples": 2104,
+        "mean_current_raw": -0.16920152091254753,
+        "mean_trajectory_offset_ticks": -18.994296577946766,
+        "mean_position_offset_ticks": -18.93013307984791
+      },
+      {
+        "command_offset_ticks": 20.0,
+        "samples": 3853,
+        "mean_current_raw": 18.100960290682586,
+        "mean_trajectory_offset_ticks": 20.996885543732155,
+        "mean_position_offset_ticks": 12.974824811834933
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -20.0,
+        "samples": 2440,
+        "mean_current_raw": -0.6213114754098361,
+        "mean_trajectory_offset_ticks": -18.991803278688526,
+        "mean_position_offset_ticks": -18.76926229508197
+      },
+      {
+        "command_offset_ticks": 20.0,
+        "samples": 2269,
+        "mean_current_raw": 7.04627589246364,
+        "mean_trajectory_offset_ticks": 19.99118554429264,
+        "mean_position_offset_ticks": 16.852798589687087
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -20.0,
+        "samples": 2909,
+        "mean_current_raw": -24.108972155379856,
+        "mean_trajectory_offset_ticks": -18.993124785149536,
+        "mean_position_offset_ticks": -8.93571674114816
+      },
+      {
+        "command_offset_ticks": 20.0,
+        "samples": 2112,
+        "mean_current_raw": 32.87073863636363,
+        "mean_trajectory_offset_ticks": 19.992424242424242,
+        "mean_position_offset_ticks": 5.738162878787879
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -20.0,
+        "samples": 3853,
+        "mean_current_raw": -8.219569166882948,
+        "mean_trajectory_offset_ticks": -19.996885543732155,
+        "mean_position_offset_ticks": -16.881131585777318
+      },
+      {
+        "command_offset_ticks": 20.0,
+        "samples": 2104,
+        "mean_current_raw": 5.523764258555133,
+        "mean_trajectory_offset_ticks": 20.994296577946766,
+        "mean_position_offset_ticks": 18.46055133079848
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -20.0,
+        "samples": 1800,
+        "mean_current_raw": -0.425,
+        "mean_trajectory_offset_ticks": -19.988888888888887,
+        "mean_position_offset_ticks": -19.849444444444444
+      },
+      {
+        "command_offset_ticks": 20.0,
+        "samples": 2597,
+        "mean_current_raw": 7.554871005005776,
+        "mean_trajectory_offset_ticks": 20.990758567577974,
+        "mean_position_offset_ticks": 17.70196380438968
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -20.0,
+        "samples": 4344,
+        "mean_current_raw": -12.530616942909761,
+        "mean_trajectory_offset_ticks": -18.997237569060772,
+        "mean_position_offset_ticks": -13.82389502762431
+      },
+      {
+        "command_offset_ticks": 20.0,
+        "samples": 1301,
+        "mean_current_raw": 11.02075326671791,
+        "mean_trajectory_offset_ticks": 20.987701767870867,
+        "mean_position_offset_ticks": 15.973866256725596
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -20.0,
+        "samples": 1152,
+        "mean_current_raw": -16.4296875,
+        "mean_trajectory_offset_ticks": -19.98611111111111,
+        "mean_position_offset_ticks": -13.30642361111111
+      },
+      {
+        "command_offset_ticks": 20.0,
+        "samples": 3869,
+        "mean_current_raw": 19.822176272938744,
+        "mean_trajectory_offset_ticks": 19.994830705608685,
+        "mean_position_offset_ticks": 11.37968467304213
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -20.0,
+        "samples": 1152,
+        "mean_current_raw": -0.14930555555555555,
+        "mean_trajectory_offset_ticks": -18.98611111111111,
+        "mean_position_offset_ticks": -18.927083333333332
+      },
+      {
+        "command_offset_ticks": 20.0,
+        "samples": 3869,
+        "mean_current_raw": 9.280951150168002,
+        "mean_trajectory_offset_ticks": 20.994830705608685,
+        "mean_position_offset_ticks": 16.85474282760403
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -20.0,
+        "samples": 1781,
+        "mean_current_raw": -6.49522740033689,
+        "mean_trajectory_offset_ticks": -18.991016282987086,
+        "mean_position_offset_ticks": -16.502526670409882
+      },
+      {
+        "command_offset_ticks": 20.0,
+        "samples": 3864,
+        "mean_current_raw": 10.03312629399586,
+        "mean_trajectory_offset_ticks": 20.996894409937887,
+        "mean_position_offset_ticks": 16.556159420289855
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -20.0,
+        "samples": 2272,
+        "mean_current_raw": -3.764524647887324,
+        "mean_trajectory_offset_ticks": -19.992957746478872,
+        "mean_position_offset_ticks": -18.6368838028169
+      },
+      {
+        "command_offset_ticks": 20.0,
+        "samples": 3061,
+        "mean_current_raw": 7.096373734073832,
+        "mean_trajectory_offset_ticks": 20.994772950016333,
+        "mean_position_offset_ticks": 17.944789284547532
+      }
+    ]
+  ],
+  "mean_heldout_persistence_rmse_ticks": 0.18733227998710572
+}

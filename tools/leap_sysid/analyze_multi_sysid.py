@@ -51,8 +51,13 @@ def analyze(path, allow_partial=False):
               "expected_samples": steps,
               "abort_reason": None if complete else events[-1].get("reason"),
               "excluded_failed_frames": len(all_samples)-len(samples),
+              "failed_frame_read_ms": (all_samples[len(samples)].get("read_ms")
+                                       if len(samples) < len(all_samples) else None),
               "amplitudes_ticks": pre.get("amplitudes_ticks", [pre["amplitude"]]*16),
               "duration_seconds": samples[-1]["t"]-samples[0]["t"],
+              "max_read_ms": max(s["read_ms"] for s in samples),
+              "max_sample_gap_ms": max((b["t"]-a["t"])*1000
+                                       for a, b in zip(samples, samples[1:])),
               "input_rank": int(np.linalg.matrix_rank(cmd-center)),
               "input_condition": float(np.linalg.cond(cmd-center)),
               "regression_rank": rank, "regression_columns": x.shape[1],
@@ -71,6 +76,14 @@ def analyze(path, allow_partial=False):
               "peak_abs_position_offset_ticks": np.max(np.abs(q-center), axis=0).tolist(),
               "peak_temperature_c": max(r["temp"] for s in samples for r in s["rows"]),
               "model": None, "regularized_diagnostic": None}
+    epoch_steps = pre["epoch_steps"]
+    hz = pre["hz"]
+    if epoch_steps >= hz:
+        dwell_mask = np.asarray([s["step"] % epoch_steps >= epoch_steps-hz for s in samples])
+        if np.any(dwell_mask):
+            result["last_second_per_epoch_samples"] = int(np.sum(dwell_mask))
+            result["last_second_per_epoch_command_position_rmse_ticks"] = np.sqrt(
+                np.mean((cmd[dwell_mask]-q[dwell_mask])**2, axis=0)).tolist()
     for key in ("pwm", "gv"):
         if all(key in row for sample in samples for row in sample["rows"]):
             values = np.asarray([[row[key] for row in s["rows"]] for s in samples])
