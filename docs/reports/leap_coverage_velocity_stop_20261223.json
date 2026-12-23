@@ -1,0 +1,686 @@
+{
+  "log": "tools/leap_sysid/new_logs/model_coverage_1798030158560555501.jsonl",
+  "seed": 17,
+  "samples": 238,
+  "status": "partial",
+  "expected_samples": 28800,
+  "abort_reason": "RuntimeError('ID 1 hold: velocity')",
+  "excluded_failed_frames": 1,
+  "off_verified": true,
+  "settings_restored": true,
+  "failed_frame_read_ms": 7.600110024213791,
+  "amplitudes_ticks": [
+    414,
+    341,
+    389,
+    392,
+    414,
+    341,
+    389,
+    392,
+    414,
+    341,
+    389,
+    392,
+    397,
+    397,
+    474,
+    524
+  ],
+  "recording_hz": 10,
+  "guard_hz": 80,
+  "duration_seconds": 23.700119648128748,
+  "max_read_ms": 8.016792125999928,
+  "max_sample_gap_ms": 100.96402559429407,
+  "input_rank": 5,
+  "input_condition": null,
+  "regression_rank": 20,
+  "regression_columns": 33,
+  "regression_condition": null,
+  "heldout_persistence_rmse_ticks": [
+    1.1055415967851334,
+    0.7637626158259734,
+    1.1606990230986767,
+    1.2190615698606495,
+    1.0206207261596576,
+    1.092906420717,
+    0.0,
+    0.0,
+    1.0408329997330663,
+    1.2018504251546631,
+    1.1242281302693367,
+    1.20761472884912,
+    1.35400640077266,
+    1.0671873729054748,
+    0.31180478223116176,
+    1.0474837574980447
+  ],
+  "heldout_center_rmse_ticks": [
+    165.94589981878633,
+    90.39850047920534,
+    192.88144026836795,
+    198.24367721457236,
+    168.3275576566911,
+    200.8396264574189,
+    51.0,
+    150.0,
+    162.4932049861368,
+    198.86015465927585,
+    196.0762677576707,
+    197.84393400410895,
+    178.97082319628402,
+    200.4975062189054,
+    164.0063515030236,
+    199.1847969432741
+  ],
+  "command_position_rmse_ticks": [
+    33.75971693298032,
+    80.19618801058172,
+    10.555973258234951,
+    4.990326777330099,
+    29.69317891283417,
+    2.368384195496793,
+    10.15034047530948,
+    5.299437103452156,
+    33.89101415325506,
+    4.977681279910331,
+    7.362749760355396,
+    6.052293127471631,
+    24.517100874575643,
+    6.041522986797286,
+    7.459977245555222,
+    4.384847860109005
+  ],
+  "requested_applied_differing_frames": 0,
+  "peak_abs_command_position_error_ticks": [
+    46.0,
+    130.0,
+    12.0,
+    6.0,
+    33.0,
+    10.0,
+    12.0,
+    6.0,
+    39.0,
+    6.0,
+    9.0,
+    7.0,
+    28.0,
+    18.0,
+    9.0,
+    6.0
+  ],
+  "trajectory_position_rmse_ticks": [
+    33.26801022306084,
+    79.69695754554753,
+    10.068254461383049,
+    4.491354907771488,
+    29.265805899684075,
+    2.3594971690502837,
+    9.865694743560093,
+    4.600876788927384,
+    33.29546869011033,
+    4.392506988845757,
+    6.633566286747444,
+    5.482209577236126,
+    24.046436169149366,
+    5.679093311465849,
+    7.26046043404175,
+    2.8469355484110843
+  ],
+  "peak_abs_current_raw": [
+    105,
+    361,
+    30,
+    16,
+    82,
+    24,
+    28,
+    15,
+    95,
+    22,
+    25,
+    21,
+    70,
+    42,
+    25,
+    14
+  ],
+  "min_current_raw": [
+    56,
+    45,
+    11,
+    -3,
+    49,
+    -24,
+    17,
+    0,
+    53,
+    -4,
+    5,
+    -12,
+    45,
+    -3,
+    4,
+    -14
+  ],
+  "max_current_raw": [
+    105,
+    361,
+    30,
+    16,
+    82,
+    13,
+    28,
+    15,
+    95,
+    22,
+    25,
+    21,
+    70,
+    42,
+    25,
+    8
+  ],
+  "peak_abs_trajectory_offset_ticks": [
+    237.0,
+    237.0,
+    237.0,
+    237.0,
+    211.0,
+    238.0,
+    60.0,
+    154.0,
+    210.0,
+    238.0,
+    237.0,
+    238.0,
+    237.0,
+    238.0,
+    169.0,
+    237.0
+  ],
+  "position_range_ticks": [
+    218.0,
+    127.0,
+    232.0,
+    230.0,
+    210.0,
+    224.0,
+    59.0,
+    150.0,
+    199.0,
+    232.0,
+    235.0,
+    226.0,
+    235.0,
+    234.0,
+    168.0,
+    231.0
+  ],
+  "peak_abs_position_offset_ticks": [
+    192.0,
+    108.0,
+    227.0,
+    232.0,
+    186.0,
+    235.0,
+    51.0,
+    150.0,
+    177.0,
+    234.0,
+    230.0,
+    232.0,
+    214.0,
+    236.0,
+    165.0,
+    234.0
+  ],
+  "peak_temperature_c": 24,
+  "model": null,
+  "regularized_diagnostic": null,
+  "failed_frame": {
+    "t": 44.383207036182284,
+    "read_ms": 7.600110024213791,
+    "voltage_dV": [
+      52,
+      51,
+      50,
+      50,
+      52,
+      51,
+      52,
+      52,
+      51,
+      51,
+      51,
+      52,
+      52,
+      51,
+      51,
+      51
+    ],
+    "current_raw": [
+      102,
+      284,
+      24,
+      12,
+      56,
+      2,
+      21,
+      9,
+      79,
+      10,
+      15,
+      14,
+      57,
+      3,
+      8,
+      -8
+    ],
+    "velocity_raw": [
+      1,
+      11,
+      2,
+      2,
+      1,
+      2,
+      1,
+      1,
+      1,
+      2,
+      2,
+      1,
+      1,
+      1,
+      1,
+      -1
+    ],
+    "q": [
+      2242,
+      2164,
+      2276,
+      2281,
+      2234,
+      2285,
+      2099,
+      2198,
+      2225,
+      2283,
+      2279,
+      2281,
+      2262,
+      4333,
+      2213,
+      1813
+    ],
+    "traj": [
+      2286,
+      2286,
+      2286,
+      2286,
+      2259,
+      2287,
+      2108,
+      2202,
+      2258,
+      2287,
+      2286,
+      2287,
+      2286,
+      4335,
+      2217,
+      1810
+    ],
+    "target": [
+      2287,
+      2287,
+      2287,
+      2287,
+      2258,
+      2287,
+      2108,
+      2202,
+      2258,
+      2287,
+      2287,
+      2287,
+      2287,
+      4335,
+      2217,
+      1809
+    ]
+  },
+  "failed_frame_model_violations": [],
+  "observed_position_span_fraction_of_model": [
+    0.1315630657815329,
+    0.09310850439882698,
+    0.14900449582530506,
+    0.14659018483110262,
+    0.12673506336753168,
+    0.16422287390029325,
+    0.03789338471419396,
+    0.09560229445506692,
+    0.12009656004828002,
+    0.17008797653958943,
+    0.15093127809890816,
+    0.14404079031230083,
+    0.14761306532663315,
+    0.14698492462311558,
+    0.08851422550052687,
+    0.11010486177311725
+  ],
+  "observed_middle_span_fraction_of_model": [
+    0.0,
+    0.09310850439882698,
+    0.10725754656390495,
+    0.0497131931166348,
+    0.0,
+    0.16422287390029325,
+    0.0,
+    0.0,
+    0.0,
+    0.17008797653958943,
+    0.10918432883750803,
+    0.0497131931166348,
+    0.02701005025125628,
+    0.04082914572864322,
+    0.0,
+    0.11010486177311725
+  ],
+  "peak_abs_pwm_raw": [
+    130,
+    300,
+    81,
+    53,
+    139,
+    51,
+    33,
+    48,
+    140,
+    48,
+    67,
+    76,
+    121,
+    68,
+    46,
+    51
+  ],
+  "peak_abs_gv_raw": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1
+  ],
+  "at_extreme_commands": [
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": 60.0,
+        "mean_trajectory_offset_ticks": 1.0,
+        "mean_position_offset_ticks": -26.0
+      },
+      {
+        "command_offset_ticks": 238.0,
+        "samples": 1,
+        "mean_current_raw": 105.0,
+        "mean_trajectory_offset_ticks": 237.0,
+        "mean_position_offset_ticks": 192.0
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": 45.0,
+        "mean_trajectory_offset_ticks": 1.0,
+        "mean_position_offset_ticks": -19.0
+      },
+      {
+        "command_offset_ticks": 238.0,
+        "samples": 1,
+        "mean_current_raw": 315.0,
+        "mean_trajectory_offset_ticks": 237.0,
+        "mean_position_offset_ticks": 108.0
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": 17.0,
+        "mean_trajectory_offset_ticks": 1.0,
+        "mean_position_offset_ticks": -5.0
+      },
+      {
+        "command_offset_ticks": 238.0,
+        "samples": 1,
+        "mean_current_raw": 23.0,
+        "mean_trajectory_offset_ticks": 237.0,
+        "mean_position_offset_ticks": 227.0
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": -3.0,
+        "mean_trajectory_offset_ticks": 1.0,
+        "mean_position_offset_ticks": 2.0
+      },
+      {
+        "command_offset_ticks": 238.0,
+        "samples": 1,
+        "mean_current_raw": 11.0,
+        "mean_trajectory_offset_ticks": 237.0,
+        "mean_position_offset_ticks": 232.0
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": 57.0,
+        "mean_trajectory_offset_ticks": 0.0,
+        "mean_position_offset_ticks": -24.0
+      },
+      {
+        "command_offset_ticks": 210.0,
+        "samples": 29,
+        "mean_current_raw": 63.93103448275862,
+        "mean_trajectory_offset_ticks": 210.9655172413793,
+        "mean_position_offset_ticks": 182.44827586206895
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": -24.0,
+        "mean_trajectory_offset_ticks": 1.0,
+        "mean_position_offset_ticks": 11.0
+      },
+      {
+        "command_offset_ticks": 238.0,
+        "samples": 1,
+        "mean_current_raw": 7.0,
+        "mean_trajectory_offset_ticks": 238.0,
+        "mean_position_offset_ticks": 235.0
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": 17.0,
+        "mean_trajectory_offset_ticks": 0.0,
+        "mean_position_offset_ticks": -8.0
+      },
+      {
+        "command_offset_ticks": 60.0,
+        "samples": 179,
+        "mean_current_raw": 21.98324022346369,
+        "mean_trajectory_offset_ticks": 59.99441340782123,
+        "mean_position_offset_ticks": 50.47486033519553
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": 0.0,
+        "mean_trajectory_offset_ticks": 0.0,
+        "mean_position_offset_ticks": 0.0
+      },
+      {
+        "command_offset_ticks": 154.0,
+        "samples": 85,
+        "mean_current_raw": 9.105882352941176,
+        "mean_trajectory_offset_ticks": 153.98823529411766,
+        "mean_position_offset_ticks": 149.95294117647057
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": 53.0,
+        "mean_trajectory_offset_ticks": 0.0,
+        "mean_position_offset_ticks": -22.0
+      },
+      {
+        "command_offset_ticks": 210.0,
+        "samples": 29,
+        "mean_current_raw": 79.20689655172414,
+        "mean_trajectory_offset_ticks": 209.9655172413793,
+        "mean_position_offset_ticks": 176.9655172413793
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": -4.0,
+        "mean_trajectory_offset_ticks": 1.0,
+        "mean_position_offset_ticks": 2.0
+      },
+      {
+        "command_offset_ticks": 238.0,
+        "samples": 1,
+        "mean_current_raw": 8.0,
+        "mean_trajectory_offset_ticks": 238.0,
+        "mean_position_offset_ticks": 234.0
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": 11.0,
+        "mean_trajectory_offset_ticks": 0.0,
+        "mean_position_offset_ticks": -5.0
+      },
+      {
+        "command_offset_ticks": 238.0,
+        "samples": 1,
+        "mean_current_raw": 17.0,
+        "mean_trajectory_offset_ticks": 237.0,
+        "mean_position_offset_ticks": 230.0
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": -12.0,
+        "mean_trajectory_offset_ticks": 1.0,
+        "mean_position_offset_ticks": 6.0
+      },
+      {
+        "command_offset_ticks": 238.0,
+        "samples": 1,
+        "mean_current_raw": 14.0,
+        "mean_trajectory_offset_ticks": 238.0,
+        "mean_position_offset_ticks": 232.0
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": 49.0,
+        "mean_trajectory_offset_ticks": 0.0,
+        "mean_position_offset_ticks": -21.0
+      },
+      {
+        "command_offset_ticks": 238.0,
+        "samples": 1,
+        "mean_current_raw": 51.0,
+        "mean_trajectory_offset_ticks": 237.0,
+        "mean_position_offset_ticks": 214.0
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": -3.0,
+        "mean_trajectory_offset_ticks": 1.0,
+        "mean_position_offset_ticks": 2.0
+      },
+      {
+        "command_offset_ticks": 238.0,
+        "samples": 1,
+        "mean_current_raw": 4.0,
+        "mean_trajectory_offset_ticks": 238.0,
+        "mean_position_offset_ticks": 236.0
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": 9.0,
+        "mean_trajectory_offset_ticks": 1.0,
+        "mean_position_offset_ticks": -3.0
+      },
+      {
+        "command_offset_ticks": 169.0,
+        "samples": 70,
+        "mean_current_raw": 11.128571428571428,
+        "mean_trajectory_offset_ticks": 168.9857142857143,
+        "mean_position_offset_ticks": 164.12857142857143
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -238.0,
+        "samples": 1,
+        "mean_current_raw": -8.0,
+        "mean_trajectory_offset_ticks": -237.0,
+        "mean_position_offset_ticks": -234.0
+      },
+      {
+        "command_offset_ticks": -1.0,
+        "samples": 1,
+        "mean_current_raw": 8.0,
+        "mean_trajectory_offset_ticks": 1.0,
+        "mean_position_offset_ticks": -3.0
+      }
+    ]
+  ],
+  "mean_heldout_persistence_rmse_ticks": 0.9198500343662888
+}

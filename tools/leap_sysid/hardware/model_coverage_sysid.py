@@ -3,6 +3,7 @@
 import argparse
 import gc
 import json
+import math
 import signal
 import time
 from dataclasses import asdict
@@ -15,6 +16,19 @@ import zero_hold as z
 GUARD_HZ = 80
 LOG_HZ = 10
 RECOVERY_SECONDS = 20
+LEAD_LIMIT_RAD = 0.15
+LEAD_LIMIT_TICKS = math.floor(LEAD_LIMIT_RAD * 4096 / math.tau)
+
+
+def limited_targets(requested, reference, bounds):
+    """Clip commands to both the nominal model and the latest measured position."""
+    z.require(len(requested) == len(reference) == len(bounds) == 16, "incomplete lead frame")
+    result = []
+    for i, (goal, q, (lo, hi)) in enumerate(zip(requested, reference, bounds, strict=True)):
+        lower, upper = max(lo, q - LEAD_LIMIT_TICKS), min(hi, q + LEAD_LIMIT_TICKS)
+        z.require(lower <= upper, f"ID {i} no feasible lead-limited target")
+        result.append(max(lower, min(upper, goal)))
+    return result
 
 
 def build_offsets(design):
@@ -50,6 +64,7 @@ def run(bus, events):
                    "amplitudes_ticks": [(hi-lo)//2 for lo, hi in design["central_50_ticks"]],
                    "epoch_steps": design["epoch_seconds"] * LOG_HZ,
                    "coverage": 0.5, "recovery_seconds": RECOVERY_SECONDS,
+                   "lead_limit_rad": LEAD_LIMIT_RAD, "lead_limit_ticks": LEAD_LIMIT_TICKS,
                    "bounds_ticks": design["bounds_ticks"],
                    "central_50_ticks": design["central_50_ticks"],
                    "initial_outside": design["initial_outside"],
@@ -61,7 +76,8 @@ def run(bus, events):
           "guard Hz", GUARD_HZ, flush=True)
     previous = None
 
-    def sample(stage, targets, guard, record=True, step=None, initial_goals=None):
+    def sample(stage, targets, guard, record=True, step=None, initial_goals=None,
+               requested=None, reference=None):
         nonlocal previous
         before = z.clock()
         rows = bus.sync_rows()
@@ -70,6 +86,9 @@ def run(bus, events):
                  "rows": rows, "target": targets.copy()}
         if initial_goals is not None:
             frame["initial_goals"] = initial_goals
+        if requested is not None:
+            frame["requested_target"] = requested.copy()
+            frame["command_reference_q"] = reference.copy()
         try:
             z.validate_all(frame, old, targets, previous, z.FULL)
             if isinstance(guard, RecoveryGuard):
@@ -113,31 +132,43 @@ def run(bus, events):
         prior_goals = [row["goal"] for row in rows]
         enabled = z.clock()
         send(64, 1, [1]*16)
-        sample("enabled", targets_zero, recovery, initial_goals=prior_goals)
-        send(116, 4, targets_zero)
+        rows = sample("enabled", targets_zero, recovery, initial_goals=prior_goals)
+        reference = [row["q"] for row in rows]
+        last_targets = limited_targets(targets_zero, reference, design["bounds_ticks"])
+        send(116, 4, last_targets)
         begin = z.clock()
         last_rows = rows
         for j in range(RECOVERY_SECONDS * GUARD_HZ + 1):
             time.sleep(max(0, begin + j/GUARD_HZ - z.clock()))
             z.require(z.clock()-enabled < RECOVERY_SECONDS + 0.25, "recovery deadline")
-            last_rows = sample("hold", targets_zero, recovery)
+            if j and j % (GUARD_HZ // LOG_HZ) == 0:
+                reference = [row["q"] for row in last_rows]
+                targets = limited_targets(targets_zero, reference, design["bounds_ticks"])
+                if targets != last_targets:
+                    send(116, 4, targets)
+                last_targets = targets
+            last_rows = sample("hold", last_targets, recovery,
+                               requested=targets_zero, reference=reference)
             events[-1]["event"] = "recovery"
-        strict.observe(last_rows, targets_zero)
+        strict.observe(last_rows, last_targets)
         print("Zero recovery complete; entering model-bounded coverage", flush=True)
         begin = z.clock()
-        last_targets = targets_zero
-        last_rows = None
+        reference = [row["q"] for row in last_rows]
         for frame_idx in range(duration * GUARD_HZ):
             time.sleep(max(0, begin + frame_idx/GUARD_HZ - z.clock()))
             z.require(z.clock()-enabled < max_enabled, "enable deadline")
             index = frame_idx // (GUARD_HZ//LOG_HZ)
-            targets = [c+d for c, d in zip(targets_zero, offsets[index])]
-            if targets != last_targets:
-                send(116, 4, targets)
+            requested = [c+d for c, d in zip(targets_zero, offsets[index])]
+            if frame_idx % (GUARD_HZ // LOG_HZ) == 0:
+                reference = [row["q"] for row in last_rows]
+                targets = limited_targets(requested, reference, design["bounds_ticks"])
+                if targets != last_targets:
+                    send(116, 4, targets)
+                last_targets = targets
             record = frame_idx % (GUARD_HZ//LOG_HZ) == 0
-            last_rows = sample("hold", targets, strict, record=record,
-                               step=index if record else None)
-            last_targets = targets
+            last_rows = sample("hold", last_targets, strict, record=record,
+                               step=index if record else None,
+                               requested=requested, reference=reference)
             if frame_idx % (design["epoch_seconds"]*GUARD_HZ) == 0:
                 print("Coverage epoch", frame_idx // (design["epoch_seconds"]*GUARD_HZ)+1,
                       "/", design["epochs"], flush=True)

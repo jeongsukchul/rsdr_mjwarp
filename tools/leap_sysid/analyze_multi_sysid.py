@@ -34,8 +34,22 @@ def analyze(path, allow_partial=False):
     q = np.asarray([[r["q"] for r in s["rows"]] for s in samples], dtype=float)
     traj = np.asarray([[r["traj"] for r in s["rows"]] for s in samples], dtype=float)
     cur = np.asarray([[r["cur"] for r in s["rows"]] for s in samples], dtype=float)
+    planned = center + np.asarray(design["offsets"][:len(samples)])
+    if "lead_limit_ticks" in pre:
+        requested = np.asarray([s["requested_target"] for s in samples], dtype=float)
+        reference = np.asarray([s["command_reference_q"] for s in samples], dtype=float)
+        bounds = np.asarray(pre["bounds_ticks"], dtype=float)
+        lead = pre["lead_limit_ticks"]
+        lower = np.maximum(bounds[:, 0], reference-lead)
+        upper = np.minimum(bounds[:, 1], reference+lead)
+        if (requested.shape != planned.shape or reference.shape != planned.shape
+                or np.any(lower > upper) or not np.array_equal(requested, planned)
+                or not np.array_equal(cmd, np.minimum(np.maximum(requested, lower), upper))):
+            raise ValueError("Lead-limited command or planned input mismatch")
+    else:
+        requested = cmd
     if (cmd.shape != (len(samples), 16) or q.shape != (len(samples), 16)
-            or not np.array_equal(cmd-center, np.asarray(design["offsets"][:len(samples)]))
+            or not np.array_equal(requested, planned)
             or any(s.get("step") != i for i, s in enumerate(samples))
             or any(r["goal"] != s["target"][i] for s in samples
                    for i, r in enumerate(s["rows"]))):
@@ -77,6 +91,8 @@ def analyze(path, allow_partial=False):
               "heldout_center_rmse_ticks": np.sqrt(np.mean(
                   (center-q[split+1:])**2, axis=0)).tolist(),
               "command_position_rmse_ticks": np.sqrt(np.mean((cmd-q)**2, axis=0)).tolist(),
+              "requested_applied_differing_frames": int(np.any(cmd != requested, axis=1).sum()),
+              "peak_abs_command_position_error_ticks": np.max(np.abs(cmd-q), axis=0).tolist(),
               "trajectory_position_rmse_ticks": np.sqrt(np.mean((traj-q)**2, axis=0)).tolist(),
               "peak_abs_current_raw": np.max(np.abs(cur), axis=0).astype(int).tolist(),
               "min_current_raw": np.min(cur, axis=0).astype(int).tolist(),
@@ -91,6 +107,7 @@ def analyze(path, allow_partial=False):
         result["failed_frame"] = {"t": failed["t"], "read_ms": failed["read_ms"],
                                   "voltage_dV": [r["voltage"] for r in failed["rows"]],
                                   "current_raw": [r["cur"] for r in failed["rows"]],
+                                  "velocity_raw": [r["v"] for r in failed["rows"]],
                                   "q": [r["q"] for r in failed["rows"]],
                                   "traj": [r["traj"] for r in failed["rows"]],
                                   "target": failed["target"]}

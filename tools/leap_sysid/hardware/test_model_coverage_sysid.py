@@ -17,6 +17,19 @@ from test_model_limits import outside_group
 
 
 class CoverageSysIDTest(unittest.TestCase):
+    def test_lead_clip_is_relative_to_measured_position_and_model_bounds(self):
+        self.assertEqual(c.LEAD_LIMIT_TICKS, 97)
+        q = [2048] * 16
+        bounds = [(1844, 3501)] * 16
+        requested = [3000, 1500] + [2048] * 14
+        result = c.limited_targets(requested, q, bounds)
+        self.assertEqual(result[:2], [2145, 1951])
+        q[0] = 1840
+        self.assertEqual(c.limited_targets(requested, q, bounds)[0], 1937)
+        q[0] = 1700
+        with self.assertRaisesRegex(RuntimeError, "ID 0 no feasible"):
+            c.limited_targets(requested, q, bounds)
+
     def test_plan_command_bounds_and_dwell(self):
         d = p.plan(Group().rows)
         offsets = c.build_offsets(d)
@@ -70,6 +83,7 @@ class CoverageSysIDTest(unittest.TestCase):
             self.assertEqual(report["samples"], 28800)
             self.assertEqual(report["recording_hz"], 10)
             self.assertEqual(report["guard_hz"], 80)
+            self.assertGreater(report["requested_applied_differing_frames"], 0)
             self.assertEqual(len(report["observed_middle_span_fraction_of_model"]), 16)
             holds = [event for event in events if event["event"] == "hold"]
             failed = copy.deepcopy(holds[200])
