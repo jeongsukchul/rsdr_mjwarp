@@ -1,6 +1,7 @@
 """Synthetic lifecycle tests for model-bounded coverage; no device access."""
 
 import unittest
+import copy
 import json
 import sys
 import tempfile
@@ -70,6 +71,19 @@ class CoverageSysIDTest(unittest.TestCase):
             self.assertEqual(report["recording_hz"], 10)
             self.assertEqual(report["guard_hz"], 80)
             self.assertEqual(len(report["observed_middle_span_fraction_of_model"]), 16)
+            holds = [event for event in events if event["event"] == "hold"]
+            failed = copy.deepcopy(holds[200])
+            failed.pop("step")
+            failed["rows"][3]["voltage"] = 47
+            prefix = [event for event in events if event["event"] in ("pre", "design", "rest", "preload", "enabled", "recovery")]
+            partial = prefix + holds[:200] + [failed] + [event for event in events
+                      if event["event"] in ("off", "post")] + [{"event": "abort", "reason": "low voltage"}]
+            path.write_text("".join(json.dumps(event) + "\n" for event in partial))
+            report = analyze(path, allow_partial=True)
+            self.assertEqual(report["status"], "partial")
+            self.assertEqual(report["failed_frame"]["voltage_dV"][3], 47)
+            self.assertEqual(report["failed_frame_model_violations"], [])
+            self.assertIsNone(report["input_condition"])
 
         bus, events, writes = Group(), [], []
         def fail(addr, values):

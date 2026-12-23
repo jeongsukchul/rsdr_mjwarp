@@ -53,11 +53,13 @@ def analyze(path, allow_partial=False):
     y = q[1:]-center
     split = int(len(x)*0.7)
     rank = int(np.linalg.matrix_rank(x[:split]))
+    input_rank = int(np.linalg.matrix_rank(cmd-center))
     result = {"log": str(path), "seed": pre["seed"], "samples": len(samples),
               "status": "complete" if complete else "partial",
               "expected_samples": steps,
               "abort_reason": None if complete else events[-1].get("reason"),
               "excluded_failed_frames": len(all_samples)-len(samples),
+              "off_verified": off_verified, "settings_restored": bool(post.get("restored")),
               "failed_frame_read_ms": (all_samples[len(samples)].get("read_ms")
                                        if len(samples) < len(all_samples) else None),
               "amplitudes_ticks": pre.get("amplitudes_ticks", [pre["amplitude"]]*16),
@@ -66,8 +68,8 @@ def analyze(path, allow_partial=False):
               "max_read_ms": max(s["read_ms"] for s in samples),
               "max_sample_gap_ms": max((b["t"]-a["t"])*1000
                                        for a, b in zip(samples, samples[1:])),
-              "input_rank": int(np.linalg.matrix_rank(cmd-center)),
-              "input_condition": float(np.linalg.cond(cmd-center)),
+              "input_rank": input_rank,
+              "input_condition": float(np.linalg.cond(cmd-center)) if input_rank == 16 else None,
               "regression_rank": rank, "regression_columns": x.shape[1],
               "regression_condition": float(np.linalg.cond(x[:split])) if rank == x.shape[1] else None,
               "heldout_persistence_rmse_ticks": np.sqrt(np.mean(
@@ -84,6 +86,21 @@ def analyze(path, allow_partial=False):
               "peak_abs_position_offset_ticks": np.max(np.abs(q-center), axis=0).tolist(),
               "peak_temperature_c": max(r["temp"] for s in samples for r in s["rows"]),
               "model": None, "regularized_diagnostic": None}
+    if len(samples) < len(all_samples):
+        failed = all_samples[len(samples)]
+        result["failed_frame"] = {"t": failed["t"], "read_ms": failed["read_ms"],
+                                  "voltage_dV": [r["voltage"] for r in failed["rows"]],
+                                  "current_raw": [r["cur"] for r in failed["rows"]],
+                                  "q": [r["q"] for r in failed["rows"]],
+                                  "traj": [r["traj"] for r in failed["rows"]],
+                                  "target": failed["target"]}
+        if pre.get("coverage") == 0.5:
+            result["failed_frame_model_violations"] = [
+                {"id": i, "field": key, "value": value}
+                for i, row in enumerate(failed["rows"])
+                for key, value in (("q", row["q"]), ("traj", row["traj"]),
+                                   ("target", failed["target"][i]))
+                if not bounds[i, 0] <= value <= bounds[i, 1]]
     if pre.get("coverage") == 0.5:
         middle = np.asarray(pre["central_50_ticks"], dtype=float)
         low = np.maximum(np.min(q, axis=0), middle[:, 0])

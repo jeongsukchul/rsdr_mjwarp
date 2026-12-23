@@ -1,0 +1,649 @@
+{
+  "log": "tools/leap_sysid/new_logs/model_coverage_1798028961713705696.jsonl",
+  "seed": 17,
+  "samples": 199,
+  "status": "partial",
+  "expected_samples": 28800,
+  "abort_reason": "RuntimeError('ID 3 hold: low voltage')",
+  "excluded_failed_frames": 1,
+  "off_verified": true,
+  "settings_restored": true,
+  "failed_frame_read_ms": 6.9873882457613945,
+  "amplitudes_ticks": [
+    414,
+    341,
+    389,
+    392,
+    414,
+    341,
+    389,
+    392,
+    414,
+    341,
+    389,
+    392,
+    397,
+    397,
+    474,
+    524
+  ],
+  "recording_hz": 10,
+  "guard_hz": 80,
+  "duration_seconds": 19.800674381665885,
+  "max_read_ms": 8.078585378825665,
+  "max_sample_gap_ms": 100.87807476520538,
+  "input_rank": 4,
+  "input_condition": null,
+  "regression_rank": 19,
+  "regression_columns": 33,
+  "regression_condition": null,
+  "heldout_persistence_rmse_ticks": [
+    1.3038404810405297,
+    1.3291601358251257,
+    1.1105554165971787,
+    1.118033988749895,
+    1.3601470508735443,
+    1.118033988749895,
+    0.12909944487358055,
+    0.5627314338711378,
+    1.27148207485071,
+    1.1547005383792515,
+    1.0723805294763609,
+    1.2909944487358056,
+    1.37234592334926,
+    1.1761519176251567,
+    0.8563488385776752,
+    1.0723805294763609
+  ],
+  "heldout_center_rmse_ticks": [
+    135.16009026336138,
+    67.30019811758854,
+    160.14170807964635,
+    165.81556018661215,
+    140.7583034850875,
+    168.35527909750854,
+    50.76842850958983,
+    147.79952638625065,
+    133.09263691128822,
+    164.69618493861154,
+    163.30554185330024,
+    163.78120567798166,
+    145.38798666556556,
+    166.50335331958533,
+    154.57301403112598,
+    165.4147313068982
+  ],
+  "command_position_rmse_ticks": [
+    32.17274354380861,
+    80.41100452202551,
+    10.476103460666707,
+    5.041037621512811,
+    30.735293905497088,
+    1.8955117578428795,
+    10.441269104017604,
+    5.537900478389144,
+    34.99820526626039,
+    5.407049186434557,
+    7.4090803991999605,
+    6.376779483635495,
+    24.868599401271165,
+    7.188069400648739,
+    8.237980432608481,
+    4.533515613637553
+  ],
+  "trajectory_position_rmse_ticks": [
+    31.798280665255028,
+    80.04844638619929,
+    10.095274779040025,
+    4.6549266061392105,
+    30.081965080685436,
+    1.8795380593600424,
+    10.104230667741838,
+    4.725106683010358,
+    34.34191075305587,
+    4.732545290287576,
+    6.732505712276013,
+    5.71474334133095,
+    24.50576796014732,
+    6.821117077939271,
+    8.020701857783848,
+    2.8777433928646037
+  ],
+  "peak_abs_current_raw": [
+    97,
+    303,
+    33,
+    20,
+    81,
+    16,
+    33,
+    13,
+    96,
+    21,
+    20,
+    25,
+    76,
+    51,
+    32,
+    17
+  ],
+  "min_current_raw": [
+    51,
+    86,
+    15,
+    0,
+    54,
+    -16,
+    20,
+    -1,
+    58,
+    -2,
+    7,
+    -2,
+    42,
+    -5,
+    6,
+    -17
+  ],
+  "max_current_raw": [
+    97,
+    303,
+    33,
+    20,
+    81,
+    13,
+    33,
+    13,
+    96,
+    21,
+    20,
+    25,
+    76,
+    51,
+    32,
+    4
+  ],
+  "peak_abs_trajectory_offset_ticks": [
+    198.0,
+    198.0,
+    198.0,
+    198.0,
+    199.0,
+    199.0,
+    60.0,
+    154.0,
+    198.0,
+    199.0,
+    198.0,
+    199.0,
+    198.0,
+    199.0,
+    169.0,
+    198.0
+  ],
+  "position_range_ticks": [
+    184.0,
+    117.0,
+    194.0,
+    197.0,
+    197.0,
+    188.0,
+    60.0,
+    152.0,
+    186.0,
+    193.0,
+    196.0,
+    195.0,
+    194.0,
+    198.0,
+    171.0,
+    194.0
+  ],
+  "peak_abs_position_offset_ticks": [
+    162.0,
+    81.0,
+    189.0,
+    194.0,
+    169.0,
+    196.0,
+    51.0,
+    150.0,
+    162.0,
+    194.0,
+    191.0,
+    194.0,
+    174.0,
+    196.0,
+    164.0,
+    195.0
+  ],
+  "peak_temperature_c": 24,
+  "model": null,
+  "regularized_diagnostic": null,
+  "failed_frame": {
+    "t": 40.41930943913758,
+    "read_ms": 6.9873882457613945,
+    "voltage_dV": [
+      52,
+      51,
+      52,
+      47,
+      51,
+      51,
+      52,
+      51,
+      51,
+      51,
+      51,
+      51,
+      52,
+      52,
+      52,
+      52
+    ],
+    "current_raw": [
+      83,
+      292,
+      22,
+      5,
+      67,
+      5,
+      21,
+      9,
+      83,
+      9,
+      14,
+      12,
+      54,
+      7,
+      9,
+      -8
+    ],
+    "q": [
+      2210,
+      2130,
+      2237,
+      2243,
+      2217,
+      2245,
+      2099,
+      2198,
+      2211,
+      2243,
+      2240,
+      2242,
+      2222,
+      4292,
+      2212,
+      1853
+    ],
+    "traj": [
+      2246,
+      2246,
+      2246,
+      2246,
+      2247,
+      2247,
+      2108,
+      2202,
+      2246,
+      2247,
+      2246,
+      2247,
+      2246,
+      4295,
+      2217,
+      1850
+    ],
+    "target": [
+      2247,
+      2247,
+      2247,
+      2247,
+      2247,
+      2247,
+      2108,
+      2202,
+      2247,
+      2247,
+      2247,
+      2247,
+      2247,
+      4295,
+      2217,
+      1849
+    ]
+  },
+  "failed_frame_model_violations": [],
+  "observed_position_span_fraction_of_model": [
+    0.11104405552202776,
+    0.08577712609970674,
+    0.1245985870263327,
+    0.12555768005098789,
+    0.11888955944477972,
+    0.1378299120234604,
+    0.038535645472061654,
+    0.09687699171446781,
+    0.11225105612552806,
+    0.14149560117302054,
+    0.12588310854206808,
+    0.124282982791587,
+    0.12185929648241206,
+    0.12437185929648241,
+    0.09009483667017913,
+    0.09246901811248809
+  ],
+  "observed_middle_span_fraction_of_model": [
+    0.0,
+    0.08577712609970674,
+    0.08285163776493257,
+    0.025493945188017845,
+    0.0,
+    0.1378299120234604,
+    0.0,
+    0.0,
+    0.0,
+    0.14149560117302054,
+    0.08413615928066795,
+    0.025493945188017845,
+    0.0018844221105527637,
+    0.015703517587939697,
+    0.0,
+    0.09246901811248809
+  ],
+  "peak_abs_pwm_raw": [
+    159,
+    299,
+    93,
+    70,
+    123,
+    38,
+    49,
+    69,
+    124,
+    60,
+    79,
+    46,
+    124,
+    81,
+    39,
+    35
+  ],
+  "peak_abs_gv_raw": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1
+  ],
+  "at_extreme_commands": [
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": 51.0,
+        "mean_trajectory_offset_ticks": 1.0,
+        "mean_position_offset_ticks": -22.0
+      },
+      {
+        "command_offset_ticks": 199.0,
+        "samples": 1,
+        "mean_current_raw": 84.0,
+        "mean_trajectory_offset_ticks": 198.0,
+        "mean_position_offset_ticks": 162.0
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": 86.0,
+        "mean_trajectory_offset_ticks": 1.0,
+        "mean_position_offset_ticks": -36.0
+      },
+      {
+        "command_offset_ticks": 199.0,
+        "samples": 1,
+        "mean_current_raw": 303.0,
+        "mean_trajectory_offset_ticks": 198.0,
+        "mean_position_offset_ticks": 81.0
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": 15.0,
+        "mean_trajectory_offset_ticks": 1.0,
+        "mean_position_offset_ticks": -5.0
+      },
+      {
+        "command_offset_ticks": 199.0,
+        "samples": 1,
+        "mean_current_raw": 25.0,
+        "mean_trajectory_offset_ticks": 198.0,
+        "mean_position_offset_ticks": 189.0
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": 8.0,
+        "mean_trajectory_offset_ticks": 1.0,
+        "mean_position_offset_ticks": -3.0
+      },
+      {
+        "command_offset_ticks": 199.0,
+        "samples": 1,
+        "mean_current_raw": 9.0,
+        "mean_trajectory_offset_ticks": 198.0,
+        "mean_position_offset_ticks": 194.0
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": 65.0,
+        "mean_trajectory_offset_ticks": 0.0,
+        "mean_position_offset_ticks": -28.0
+      },
+      {
+        "command_offset_ticks": 199.0,
+        "samples": 1,
+        "mean_current_raw": 67.0,
+        "mean_trajectory_offset_ticks": 199.0,
+        "mean_position_offset_ticks": 169.0
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": -16.0,
+        "mean_trajectory_offset_ticks": 1.0,
+        "mean_position_offset_ticks": 8.0
+      },
+      {
+        "command_offset_ticks": 199.0,
+        "samples": 1,
+        "mean_current_raw": 5.0,
+        "mean_trajectory_offset_ticks": 199.0,
+        "mean_position_offset_ticks": 196.0
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": 20.0,
+        "mean_trajectory_offset_ticks": 0.0,
+        "mean_position_offset_ticks": -9.0
+      },
+      {
+        "command_offset_ticks": 60.0,
+        "samples": 140,
+        "mean_current_raw": 22.428571428571427,
+        "mean_trajectory_offset_ticks": 59.99285714285714,
+        "mean_position_offset_ticks": 50.3
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": 4.0,
+        "mean_trajectory_offset_ticks": 0.0,
+        "mean_position_offset_ticks": -2.0
+      },
+      {
+        "command_offset_ticks": 154.0,
+        "samples": 46,
+        "mean_current_raw": 9.065217391304348,
+        "mean_trajectory_offset_ticks": 153.97826086956522,
+        "mean_position_offset_ticks": 149.91304347826087
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": 58.0,
+        "mean_trajectory_offset_ticks": 0.0,
+        "mean_position_offset_ticks": -24.0
+      },
+      {
+        "command_offset_ticks": 199.0,
+        "samples": 1,
+        "mean_current_raw": 92.0,
+        "mean_trajectory_offset_ticks": 198.0,
+        "mean_position_offset_ticks": 162.0
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": 0.0,
+        "mean_trajectory_offset_ticks": 1.0,
+        "mean_position_offset_ticks": 1.0
+      },
+      {
+        "command_offset_ticks": 199.0,
+        "samples": 1,
+        "mean_current_raw": 11.0,
+        "mean_trajectory_offset_ticks": 199.0,
+        "mean_position_offset_ticks": 194.0
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": 11.0,
+        "mean_trajectory_offset_ticks": 0.0,
+        "mean_position_offset_ticks": -5.0
+      },
+      {
+        "command_offset_ticks": 199.0,
+        "samples": 1,
+        "mean_current_raw": 16.0,
+        "mean_trajectory_offset_ticks": 198.0,
+        "mean_position_offset_ticks": 191.0
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": 10.0,
+        "mean_trajectory_offset_ticks": 1.0,
+        "mean_position_offset_ticks": -1.0
+      },
+      {
+        "command_offset_ticks": 199.0,
+        "samples": 1,
+        "mean_current_raw": 12.0,
+        "mean_trajectory_offset_ticks": 199.0,
+        "mean_position_offset_ticks": 194.0
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": 46.0,
+        "mean_trajectory_offset_ticks": 0.0,
+        "mean_position_offset_ticks": -20.0
+      },
+      {
+        "command_offset_ticks": 199.0,
+        "samples": 1,
+        "mean_current_raw": 55.0,
+        "mean_trajectory_offset_ticks": 198.0,
+        "mean_position_offset_ticks": 174.0
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": 3.0,
+        "mean_trajectory_offset_ticks": 1.0,
+        "mean_position_offset_ticks": -2.0
+      },
+      {
+        "command_offset_ticks": 199.0,
+        "samples": 1,
+        "mean_current_raw": 8.0,
+        "mean_trajectory_offset_ticks": 199.0,
+        "mean_position_offset_ticks": 196.0
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": 1.0,
+        "samples": 1,
+        "mean_current_raw": 18.0,
+        "mean_trajectory_offset_ticks": 1.0,
+        "mean_position_offset_ticks": -7.0
+      },
+      {
+        "command_offset_ticks": 169.0,
+        "samples": 31,
+        "mean_current_raw": 14.935483870967742,
+        "mean_trajectory_offset_ticks": 168.96774193548387,
+        "mean_position_offset_ticks": 162.48387096774192
+      }
+    ],
+    [
+      {
+        "command_offset_ticks": -199.0,
+        "samples": 1,
+        "mean_current_raw": -9.0,
+        "mean_trajectory_offset_ticks": -198.0,
+        "mean_position_offset_ticks": -195.0
+      },
+      {
+        "command_offset_ticks": -1.0,
+        "samples": 1,
+        "mean_current_raw": 1.0,
+        "mean_trajectory_offset_ticks": 1.0,
+        "mean_position_offset_ticks": -1.0
+      }
+    ]
+  ],
+  "mean_heldout_persistence_rmse_ticks": 1.0811491713157166
+}

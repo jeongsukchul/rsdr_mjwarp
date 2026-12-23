@@ -1,0 +1,43 @@
+{
+  "log": "tools/leap_sysid/new_logs/coverage_voltage_off_20261223T123053Z.jsonl",
+  "frames": 100,
+  "duration_seconds": 4.950094002299011,
+  "min_voltage_dV": [
+    52,
+    51,
+    52,
+    51,
+    51,
+    51,
+    52,
+    51,
+    51,
+    51,
+    51,
+    51,
+    52,
+    51,
+    51,
+    51
+  ],
+  "max_voltage_dV": [
+    52,
+    52,
+    52,
+    51,
+    51,
+    52,
+    52,
+    51,
+    52,
+    52,
+    51,
+    52,
+    52,
+    52,
+    51,
+    52
+  ],
+  "all_torque_off": true,
+  "all_hardware_error_clear": true
+}

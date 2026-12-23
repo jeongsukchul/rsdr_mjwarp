@@ -135,6 +135,8 @@ class MultiSysIDTest(unittest.TestCase):
             report = analyze(path, allow_partial=True)
             self.assertEqual((report["status"], report["samples"], report["excluded_failed_frames"]),
                              ("partial", 200, 1))
+            self.assertTrue(report["off_verified"] and report["settings_restored"])
+            self.assertEqual(len(report["failed_frame"]["voltage_dV"]), 16)
             rng = random.Random(42)
             center = next(e["center"] for e in events if e["event"] == "design")
             for event in events:
