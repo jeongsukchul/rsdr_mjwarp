@@ -1,0 +1,69 @@
+"""Synthetic bus coverage for simultaneous SysID; no hardware access."""
+
+import unittest
+import json
+import sys
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+
+import multi_sysid as m
+import zero_hold as z
+from test_zero_hold import Group
+
+
+class MultiSysIDTest(unittest.TestCase):
+    def test_plan_is_bounded_and_distinct(self):
+        plan = m.excitation()
+        self.assertEqual(len(plan), 800)
+        self.assertTrue(all(len(row) == 16 for row in plan))
+        self.assertTrue(all(abs(x) <= 2 for row in plan for x in row))
+        self.assertTrue(all(abs(a-b) <= 1 for x, y in zip(plan, plan[1:])
+                            for a, b in zip(x, y)))
+        self.assertEqual(len({tuple(row[i] for row in plan) for i in range(16)}), 16)
+
+    def trial(self, bus, events):
+        with patch.object(z, "clock", lambda: bus.t), patch.object(z.time, "sleep", bus.sleep):
+            m.run(bus, events)
+
+    def test_run_restores_and_records_all_frames(self):
+        bus, events = Group(), []
+        self.trial(bus, events)
+        self.assertEqual(len([e for e in events if e["event"] == "hold"]), 800)
+        self.assertTrue(events[-1]["restored"])
+        self.assertTrue(all(not r["torque"] for r in bus.rows))
+        self.assertTrue(any(a == 116 for a, _ in bus.writes))
+
+    def test_failed_goal_stops_and_disarms_all(self):
+        bus, events = Group(), []
+
+        def fail(addr, values):
+            if addr == 116:
+                bus.rows[5]["goal"] += 1
+
+        bus.inject = fail
+        with self.assertRaisesRegex(RuntimeError, "ID 5 hold: goal readback"):
+            self.trial(bus, events)
+        self.assertTrue(all(not r["torque"] for r in bus.rows))
+        self.assertTrue(events[-1]["restored"])
+
+    def test_analysis_rejects_incomplete_and_reports_rank(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from analyze_multi_sysid import analyze
+
+        bus, events = Group(), []
+        self.trial(bus, events)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "run.jsonl"
+            path.write_text("".join(json.dumps(e) + "\n" for e in events))
+            with self.assertRaisesRegex(ValueError, "Incomplete"):
+                analyze(path)
+            events.append({"event": "complete"})
+            path.write_text("".join(json.dumps(e) + "\n" for e in events))
+            result = analyze(path)
+            self.assertEqual(result["input_rank"], 16)
+            self.assertIsNone(result["model"])
+
+
+if __name__ == "__main__":
+    unittest.main()

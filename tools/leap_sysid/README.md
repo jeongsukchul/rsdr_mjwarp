@@ -70,3 +70,17 @@ python hardware/test_zero_hold.py
 토크 OFF 정지 검사에서는 기존 목표와 내부 궤적을 기록한다. 토크를 켤 때 기존 목표가 현재 위치와 일치하는지 확인하고, 활성화 상태를 읽은 직후 최종 목표를 직접 기록한다. ZERO_HOLD는 이후 목표 위치 읽기값과 전류·속도·온도·전압·통신 상태를 감시한다. ID 3 동적 SysID도 같은 명령 순서로, 현재 목표를 유지한 채 토크를 켠 뒤 중심 목표와 파형 목표를 보낸다.
 
 ID 3 동적 SysID는 `zero_hold.py`의 Goal Current와 전류·속도·온도·전압·통신 제한을 사용한다. `--block`은 중심 2046틱에서 진폭 10·11·12틱, 주파수 0.4·0.6·0.8Hz 조합을 하나씩 선택한다. 블록 9는 10틱, 0.4Hz 반복이다. 각 블록은 세 주기이며 수집 로그는 `new_logs`에 기록한다. `fit.py`는 Goal Current가 다른 실험 로그를 혼합하지 않는다. 기존 모델에 설정 정보가 없으면 학습 시 Goal Current 80으로 간주하며, 설정이 다른 로그는 `validate_new.py`에서 거부한다.
+
+### 16축 동시 SysID
+
+`hardware/multi_sysid.py`는 토크 OFF에서 읽은 현재 자세를 중심으로 각 축에 독립적인 정수 입력을 적용한다. 각 축의 명령은 중심 ±2틱으로 제한되고, 0.1초당 최대 1틱 바뀐다. 0.5초마다 독립적인 새 목표를 만들며 80Hz로 10초간 위치·내부 궤적·전류 등을 기록한다. 내부 궤적이나 실제 이동이 명령 범위에 들어갈 것이라는 보장은 없다. ID 3의 0.8Hz 시험에서 내부 궤적이 명령 범위를 벗어났다. 전체 손의 이동 경로와 기계적 여유를 확인한 뒤 사용한다.
+
+이 수집기는 ZERO_HOLD의 설정과 감시·OFF 복구 코드를 공유한다. 미리보기는 쓰지 않으며, 실기 시험에는 `--arm`과 `SYSID-ALL` 확인이 필요하다. 데이터는 `new_logs/multi_sysid_*.jsonl`에 남고, 도중 중단된 파일은 분석기에서 거부한다.
+
+```bash
+python tools/leap_sysid/hardware/multi_sysid.py
+python tools/leap_sysid/hardware/multi_sysid.py --arm --port /dev/ttyUSB0
+python tools/leap_sysid/analyze_multi_sysid.py path/to/multi_sysid.jsonl --out /tmp/multi_sysid_report.json
+```
+
+분석기는 입력 행렬과 회귀 행렬의 랭크, 축별 추종 오차·전류를 보여준다. 회귀 행렬이 완전 랭크면 앞 70%로 학습한 1스텝 선형 모델의 뒤 30% 오차를 보고한다. 이는 진단 모델이며 이 결과만으로 전체 물리 파라미터의 식별이나 다른 동작의 예측 성능을 보장하지 않는다.
