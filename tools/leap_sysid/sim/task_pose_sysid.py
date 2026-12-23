@@ -102,9 +102,18 @@ def select(model, bank):
 
 
 def design(start, center, scale, prior_amplitudes=None, alternate=False, return_fraction=0,
-           large=False, phase_seed=None, extended=False):
-    large = large or extended
-    if prior_amplitudes is None:
+           large=False, phase_seed=None, extended=False, adaptive=None, command_hz=COMMAND_HZ):
+    large = large or extended or adaptive is not None
+    if adaptive is not None:
+        seconds = 24
+        frequencies = np.asarray(adaptive["frequencies_hz"], dtype=float)
+        amplitude = np.asarray(adaptive["amplitudes_ticks"], dtype=int)
+        z.require(frequencies.shape == amplitude.shape == (16,)
+                  and np.all((frequencies >= .1) & (frequencies <= 3))
+                  and np.all((amplitude >= 2) & (amplitude <= 54))
+                  and np.max(math.tau * frequencies * amplitude * scale) <= .23,
+                  "adaptive excitation outside the screened operating envelope")
+    elif prior_amplitudes is None:
         seconds, max_ticks = 12, 14
         frequencies = np.arange(2, 18) / seconds
     else:
@@ -120,15 +129,16 @@ def design(start, center, scale, prior_amplitudes=None, alternate=False, return_
         frequencies[np.argsort(prior_amplitudes)] = bins / seconds
     speed_budget = .135 if extended else (.10 if large else .036)
     travel_rate = .060 if large else .037
-    amplitude = np.minimum(max_ticks, np.floor(speed_budget / (math.tau * frequencies * scale))).astype(int)
+    if adaptive is None:
+        amplitude = np.minimum(max_ticks, np.floor(speed_budget / (math.tau * frequencies * scale))).astype(int)
     seed = phase_seed if phase_seed is not None else (17 if alternate else 13)
     phase = np.random.default_rng(seed).uniform(0, math.tau, 16)
-    time = np.arange(seconds * COMMAND_HZ) / COMMAND_HZ
+    time = np.arange(seconds * command_hz) / command_hz
     fade = np.clip(np.minimum(time, seconds - time) / 1.0, 0, 1)
     offsets = np.rint(fade[:, None] * amplitude *
                       np.sin(math.tau * time[:, None] * frequencies + phase)).astype(int)
     duration = np.max(np.abs(center - start)) * scale / travel_rate
-    travel_frames = math.ceil(duration * COMMAND_HZ)
+    travel_frames = math.ceil(duration * command_hz)
     approach = np.linspace(start, center, travel_frames + 1)
     if large:
         # Separate the middle and ring tips along the transition. The offsets
@@ -136,7 +146,7 @@ def design(start, center, scale, prior_amplitudes=None, alternate=False, return_
         spread = np.sin(np.linspace(0, math.pi, travel_frames + 1))
         approach[:, [5, 9]] += spread[:, None] * [-16, 16]
     approach = np.rint(approach).astype(int)
-    dwell = np.repeat(center[None, :], COMMAND_HZ * 2, axis=0)
+    dwell = np.repeat(center[None, :], command_hz * 2, axis=0)
     finish = round(return_fraction * travel_frames)
     retreat = approach[finish:][::-1]
     if finish:
@@ -144,23 +154,23 @@ def design(start, center, scale, prior_amplitudes=None, alternate=False, return_
         # axial joint first while the hand is still partially closed.
         release = retreat[-1].copy()
         release[13] = start[13]
-        release_frames = math.ceil(abs(release[13] - retreat[-1, 13]) * scale * COMMAND_HZ / travel_rate)
+        release_frames = math.ceil(abs(release[13] - retreat[-1, 13]) * scale * command_hz / travel_rate)
         axial_return = np.rint(np.linspace(retreat[-1], release, release_frames + 1)).astype(int)
         retreat = np.concatenate((retreat, axial_return[1:]))
-    settle = np.repeat(retreat[-1:], COMMAND_HZ * 2, axis=0)
+    settle = np.repeat(retreat[-1:], command_hz * 2, axis=0)
     commands = np.concatenate((approach, dwell, center + offsets, retreat, settle))
     rank = int(np.linalg.matrix_rank(offsets - offsets.mean(axis=0)))
     z.require(rank == 16, ("planned excitation rank", rank))
     return commands, dict(center_ticks=center.tolist(), frequencies_hz=frequencies.tolist(),
                           amplitudes_ticks=amplitude.tolist(), input_rank=rank,
-                          motion_seconds=len(commands) / COMMAND_HZ,
+                          motion_seconds=len(commands) / command_hz,
                           return_fraction=return_fraction, last_goal_ticks=retreat[-1].tolist(),
                           phase_seed=seed,
-                          excitation_start_s=20 + (len(approach) + len(dwell)) / COMMAND_HZ,
+                          excitation_start_s=20 + (len(approach) + len(dwell)) / command_hz,
                           excitation_seconds=seconds)
 
 
-def screen_motion(model, start, commands, zero, scale, profile_rate=None):
+def screen_motion(model, start, commands, zero, scale, profile_rate=None, command_hz=COMMAND_HZ):
     clearance = Clearance(model, zero, scale)
     sim = mj.MjData(model)
     sim.qpos[:] = (start - zero) * scale
@@ -175,7 +185,7 @@ def screen_motion(model, start, commands, zero, scale, profile_rate=None):
         goal = (np.clip(requested, measured_ticks - 97, measured_ticks + 97) - zero) * scale
         z.require(np.all((goal >= lo) & (goal <= hi)), "screened target outside joint limits")
         min_goal = min(min_goal, clearance.require_clear(goal / scale + zero))
-        for step in range(10):
+        for step in range(100 // command_hz):
             if profile_rate is None:
                 sim.ctrl[:] = goal
             else:
@@ -200,10 +210,20 @@ def run_trial(args, model, model_hash):
     z.require((z.PROFILE_ACCEL, z.PROFILE_SPEED) == (2, 2), "requires measured profile 2/2")
     z.require(not (z.CHECKS.disabled() or z.FULL.disabled()), "all hardware checks required")
     z.STOP = replace(z.STOP, velocity_raw=VELOCITY_STOP)
+    adaptive = json.loads(args.adaptive_plan.read_text()) if args.adaptive_plan else None
+    command_hz = 20 if adaptive else COMMAND_HZ
     profile_speed = 7 if args.extended_excitation else (5 if args.large_excitation else 2)
+    profile_acceleration = z.PROFILE_ACCEL
+    if adaptive:
+        profile_speed = adaptive["profile_speed_raw"]
+        profile_acceleration = adaptive["profile_acceleration_raw"]
+        z.require(type(profile_speed) is type(profile_acceleration) is int
+                  and 7 <= profile_speed <= 11 and 4 <= profile_acceleration <= 14,
+                  "adaptive profile settings outside the screened range")
     profile_rate = .04621 * profile_speed / 2
-    if args.large_excitation:
-        z.SETTINGS = tuple((a, n, key, profile_speed if key == "speed" else value)
+    if args.large_excitation or adaptive:
+        profile_settings = {"speed": profile_speed, "acc": profile_acceleration}
+        z.SETTINGS = tuple((a, n, key, profile_settings.get(key, value))
                            for a, n, key, value in z.SETTINGS)
     bus = ReversedThumbBus(args.port, "all")
     events = []
@@ -221,7 +241,7 @@ def run_trial(args, model, model_hash):
             z.require(np.all((goal-start)[[i for i in range(16) if i not in (0, 4, 8, 12)]] == 0),
                       "unexpected axis needs initial clearance preparation")
             z.require(np.all(goal-start <= 100), "unexpected initial pose for recovery")
-            setup = list(preparation(start, goal))
+            setup = list(preparation(start, goal, command_hz=command_hz))
             clearance = Clearance(model, zero, scale)
             initial_gap, pair = clearance.measure(start)
             if MARGIN <= initial_gap < MARGIN + .0003 and set(pair) == {
@@ -236,10 +256,11 @@ def run_trial(args, model, model_hash):
                 for i, target in enumerate(setup):
                     # Recover the CMC first, then unwind the axial joint at no
                     # more than fifteen ticks per second.
-                    travel = max(0, 3 * (i - 6 * COMMAND_HZ) // 2)
+                    travel = max(0, 15 * (i - 6 * command_hz) // command_hz)
                     target[13] = start[13] + np.clip(zero[13] - start[13], -travel, travel)
             recovery = RecoveryGuard(old, setup[-1].tolist())
-            sim_prep = predict_preparation(model, start, zero, scale, setup, clearance=clearance)
+            sim_prep = predict_preparation(model, start, zero, scale, setup, clearance=clearance,
+                                           command_hz=command_hz)
             sim_prep["initial_thumb_command_ticks"] = int(setup[0][12] - start[12])
             prepared = np.asarray(sim_prep["last_ticks"])
             anchor = np.asarray(plan["anchors"][args.anchor]["q_rad"], dtype=float)
@@ -254,20 +275,22 @@ def run_trial(args, model, model_hash):
             center = zero + np.rint(anchor / scale).astype(int)
             commands, design_info = design(prepared, center, scale, prior, alternate=args.alternate,
                                            return_fraction=args.return_fraction, large=args.large_excitation,
-                                           phase_seed=args.phase_seed, extended=args.extended_excitation)
-            nominal = screen_motion(model, prepared, commands, zero, scale)
-            fitted_profile = screen_motion(model, prepared, commands, zero, scale, profile_rate)
+                                           phase_seed=args.phase_seed, extended=args.extended_excitation,
+                                           adaptive=adaptive, command_hz=command_hz)
+            nominal = screen_motion(model, prepared, commands, zero, scale, command_hz=command_hz)
+            fitted_profile = screen_motion(model, prepared, commands, zero, scale, profile_rate,
+                                           command_hz=command_hz)
             info = dict(preparation=sim_prep, design=design_info, nominal_pd=nominal,
                         fitted_profile=fitted_profile, profile_speed_raw=profile_speed,
-                        simulated_profile_rate_rad_s=profile_rate)
+                        profile_acceleration_raw=profile_acceleration, simulated_profile_rate_rad_s=profile_rate)
             events.append(dict(event="pre", rows=old, model_hash=model_hash, simulation=info,
-                               command_hz=COMMAND_HZ, guard_hz=HZ, task_anchor=args.anchor,
+                               command_hz=command_hz, guard_hz=HZ, task_anchor=args.anchor,
                                reversed_id14=True))
             print(json.dumps(info), flush=True)
             if args.arm:
                 _, bounds = limits_for(old)
                 rows = collect(bus, old, start, [*setup, *commands], clearance, recovery, events,
-                               (prepared, StrictGuard(bounds)))
+                               (prepared, StrictGuard(bounds)), command_hz=command_hz)
                 events.append(dict(event="complete", rows=rows))
             return 0
         except (Exception, KeyboardInterrupt) as exc:
@@ -303,6 +326,8 @@ def main():
                         help="Use the larger motion with speed profile 5")
     parser.add_argument("--extended-excitation", action="store_true",
                         help="Extend the large motion to a wider frequency band with speed profile 7")
+    parser.add_argument("--adaptive-plan", type=Path,
+                        help="Use a calibrated frequency, amplitude and profile plan at 20 Hz commands")
     parser.add_argument("--phase-seed", type=int, choices=range(100), metavar="0..99")
     parser.add_argument("--arm", action="store_true")
     args = parser.parse_args()

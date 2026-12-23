@@ -54,16 +54,17 @@ class Clearance:
         return max(MINIMUM_PREPARATION_MARGIN, initial - 0.00015)
 
 
-def preparation(start, goal):
+def preparation(start, goal, command_hz=COMMAND_HZ):
     # Move only the four roots. A small initial lead avoids continued outward settling.
     first = start.copy()
     first[[0, 4, 8, 12]] += [10, 14, 10, 10]
     first = np.minimum(first, goal)
-    for k in range(20 * COMMAND_HZ):
-        yield first + np.clip(goal - first, -k, k)
+    for k in range(20 * command_hz):
+        ticks = k * COMMAND_HZ // command_hz
+        yield first + np.clip(goal - first, -ticks, ticks)
 
 
-def predict_preparation(model, start, zero, scale, commands, clearance=None):
+def predict_preparation(model, start, zero, scale, commands, clearance=None, command_hz=COMMAND_HZ):
     if clearance is None:
         clearance = Clearance(model, zero, scale)
     data = mj.MjData(model)
@@ -84,11 +85,11 @@ def predict_preparation(model, start, zero, scale, commands, clearance=None):
         for j, ticks in enumerate(commands):
             minimum = min(minimum, clearance.require_clear(ticks, floor))
             data.ctrl[:] = (ticks-zero) * scale
-            for _ in range(10):
+            for _ in range(100 // command_hz):
                 mj.mj_forward(model, data)
                 measured = clearance.require_clear(data.qpos / scale + zero, floor)
                 minimum = min(minimum, measured)
-                if measured >= MARGIN + 0.0001 or j >= 5 * COMMAND_HZ:
+                if measured >= MARGIN + 0.0001 or j >= 5 * command_hz:
                     floor = MARGIN
                 velocity = max(velocity, float(np.max(np.abs(data.qvel))) / (0.229 * math.tau / 60))
                 entered |= data.qpos >= lower
@@ -106,10 +107,10 @@ def predict_preparation(model, start, zero, scale, commands, clearance=None):
         model.actuator_ctrlrange[initial_outside, 0] = lower[initial_outside]
 
 
-def collect(bus, old, start, commands, clearance, recovery, events, transition=None):
+def collect(bus, old, start, commands, clearance, recovery, events, transition=None, command_hz=COMMAND_HZ):
     prev = None
     begin = z.clock()
-    offset = HZ // COMMAND_HZ
+    offset = HZ // command_hz
     enabled = None
     last_goal = start.tolist()
     floor = clearance.preparation_margin(start)
@@ -165,7 +166,7 @@ def collect(bus, old, start, commands, clearance, recovery, events, transition=N
         origin = z.clock()
         for j in range(len(commands)*offset):
             time.sleep(max(0, origin + j/HZ-z.clock()))
-            z.require(z.clock()-enabled < len(commands)/COMMAND_HZ + 0.3, "enabled deadline")
+            z.require(z.clock()-enabled < len(commands)/command_hz + 0.3, "enabled deadline")
             if j >= 5 * HZ:
                 floor = MARGIN
             if j % offset == 0:

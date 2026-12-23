@@ -27,6 +27,7 @@ def summarize(path):
     commands = [e for e in events if e["event"] == "command"]
     off = next((e for e in reversed(events) if e["event"] == "off"), {})
     result = dict(capture=path.name, sha256=hashlib.sha256(raw).hexdigest(), simulation=sim,
+                  command_hz=pre["command_hz"], guard_hz=pre["guard_hz"],
                   completed=events[-1]["event"] == "complete",
                   torque_off_verified=off.get("verified", False),
                   abort=next((e.get("reason") for e in events if e["event"] == "abort"), None),
