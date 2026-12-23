@@ -76,7 +76,8 @@ def predict_preparation(model, start, zero, scale, commands, clearance=None, com
     # to represent it, while checking the original recovery envelope separately.
     model.jnt_range[initial_outside, 0] = q[initial_outside] - 0.10
     model.actuator_ctrlrange[initial_outside, 0] = q[initial_outside] - 0.10
-    model.opt.timestep = 0.01
+    model.opt.timestep = .005 if command_hz == 40 else .01
+    substeps = round(1 / (command_hz * model.opt.timestep))
     data.qpos[:] = q
     entered = q >= lower
     floor = lower_clearance
@@ -85,7 +86,7 @@ def predict_preparation(model, start, zero, scale, commands, clearance=None, com
         for j, ticks in enumerate(commands):
             minimum = min(minimum, clearance.require_clear(ticks, floor))
             data.ctrl[:] = (ticks-zero) * scale
-            for _ in range(100 // command_hz):
+            for _ in range(substeps):
                 mj.mj_forward(model, data)
                 measured = clearance.require_clear(data.qpos / scale + zero, floor)
                 minimum = min(minimum, measured)

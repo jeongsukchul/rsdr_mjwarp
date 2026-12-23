@@ -17,11 +17,12 @@ from summarize_task_pose import summarize
 ACCELERATION_RAD_S2 = 214.577 * math.tau / 3600
 
 
-def next_motion(previous, ceiling, speed_raw, accel_raw):
+def next_motion(previous, ceiling, speed_raw, accel_raw, command_hz=20):
     design = previous["simulation"]["design"]
     old_freq = np.asarray(design["frequencies_hz"])
-    if not old_freq.max() < ceiling <= 3:
-        raise ValueError("frequency ceiling must increase and stay at or below 3 Hz")
+    limit = 9 if command_hz == 40 else 3
+    if not old_freq.max() < ceiling <= limit:
+        raise ValueError(f"frequency ceiling must increase and stay at or below {limit} Hz")
     frequencies = np.rint(24 * ceiling * old_freq / old_freq.max()) / 24
     if len(np.unique(frequencies)) != 16:
         raise ValueError("frequency bins must remain distinct")
@@ -44,6 +45,7 @@ def next_motion(previous, ceiling, speed_raw, accel_raw):
         raise ValueError("motion budget falls below encoder resolution")
     return dict(frequencies_hz=frequencies.tolist(), amplitudes_ticks=amplitudes.tolist(),
                 profile_speed_raw=speed_raw, profile_acceleration_raw=accel_raw,
+                command_hz=command_hz,
                 previous_capture=previous["capture"], previous_response_gain=gain.tolist(),
                 velocity_cap_ticks=velocity_cap.tolist(), acceleration_cap_ticks=acceleration_cap.tolist())
 
@@ -127,7 +129,8 @@ def main():
     plan.add_argument("--previous", type=Path, required=True)
     plan.add_argument("--ceiling", type=float, required=True)
     plan.add_argument("--speed-raw", type=int, choices=range(7, 12), required=True)
-    plan.add_argument("--acceleration-raw", type=int, choices=range(4, 15), required=True)
+    plan.add_argument("--acceleration-raw", type=int, choices=range(4, 33), required=True)
+    plan.add_argument("--command-hz", type=int, choices=(20, 40), default=20)
     plan.add_argument("--out", type=Path, required=True)
     evaluate = commands.add_parser("evaluate")
     evaluate.add_argument("--model", type=Path, required=True)
@@ -142,7 +145,8 @@ def main():
     report.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     if args.mode == "plan":
-        result = next_motion(summarize(args.previous), args.ceiling, args.speed_raw, args.acceleration_raw)
+        result = next_motion(summarize(args.previous), args.ceiling, args.speed_raw,
+                             args.acceleration_raw, args.command_hz)
     elif args.mode == "evaluate":
         result = evaluate_stage(args)
         print(result["capture"]["capture"],

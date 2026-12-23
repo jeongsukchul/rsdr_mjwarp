@@ -104,12 +104,24 @@ def select(model, bank):
 def design(start, center, scale, prior_amplitudes=None, alternate=False, return_fraction=0,
            large=False, phase_seed=None, extended=False, adaptive=None, command_hz=COMMAND_HZ):
     large = large or extended or adaptive is not None
-    if adaptive is not None:
+    replay = adaptive is not None and "offsets_ticks" in adaptive
+    if replay:
+        seconds = 24
+        offsets = np.asarray(adaptive["offsets_ticks"], dtype=int)
+        z.require(offsets.shape == (seconds * command_hz, 16)
+                  and np.all(offsets[[0, -1]] == 0)
+                  and np.max(np.abs(offsets)) <= 32
+                  and np.max(np.abs(np.diff(offsets, axis=0))) <= 7,
+                  "policy replay outside the screened operating envelope")
+        frequencies = np.zeros(0)
+        amplitude = np.max(np.abs(offsets), axis=0)
+    elif adaptive is not None:
         seconds = 24
         frequencies = np.asarray(adaptive["frequencies_hz"], dtype=float)
         amplitude = np.asarray(adaptive["amplitudes_ticks"], dtype=int)
+        ceiling = 9 if command_hz == 40 else 3
         z.require(frequencies.shape == amplitude.shape == (16,)
-                  and np.all((frequencies >= .1) & (frequencies <= 3))
+                  and np.all((frequencies >= .1) & (frequencies <= ceiling))
                   and np.all((amplitude >= 2) & (amplitude <= 54))
                   and np.max(math.tau * frequencies * amplitude * scale) <= .23,
                   "adaptive excitation outside the screened operating envelope")
@@ -132,11 +144,12 @@ def design(start, center, scale, prior_amplitudes=None, alternate=False, return_
     if adaptive is None:
         amplitude = np.minimum(max_ticks, np.floor(speed_budget / (math.tau * frequencies * scale))).astype(int)
     seed = phase_seed if phase_seed is not None else (17 if alternate else 13)
-    phase = np.random.default_rng(seed).uniform(0, math.tau, 16)
-    time = np.arange(seconds * command_hz) / command_hz
-    fade = np.clip(np.minimum(time, seconds - time) / 1.0, 0, 1)
-    offsets = np.rint(fade[:, None] * amplitude *
-                      np.sin(math.tau * time[:, None] * frequencies + phase)).astype(int)
+    if not replay:
+        phase = np.random.default_rng(seed).uniform(0, math.tau, 16)
+        time = np.arange(seconds * command_hz) / command_hz
+        fade = np.clip(np.minimum(time, seconds - time) / 1.0, 0, 1)
+        offsets = np.rint(fade[:, None] * amplitude *
+                          np.sin(math.tau * time[:, None] * frequencies + phase)).astype(int)
     duration = np.max(np.abs(center - start)) * scale / travel_rate
     travel_frames = math.ceil(duration * command_hz)
     approach = np.linspace(start, center, travel_frames + 1)
@@ -161,13 +174,18 @@ def design(start, center, scale, prior_amplitudes=None, alternate=False, return_
     commands = np.concatenate((approach, dwell, center + offsets, retreat, settle))
     rank = int(np.linalg.matrix_rank(offsets - offsets.mean(axis=0)))
     z.require(rank == 16, ("planned excitation rank", rank))
-    return commands, dict(center_ticks=center.tolist(), frequencies_hz=frequencies.tolist(),
-                          amplitudes_ticks=amplitude.tolist(), input_rank=rank,
-                          motion_seconds=len(commands) / command_hz,
-                          return_fraction=return_fraction, last_goal_ticks=retreat[-1].tolist(),
-                          phase_seed=seed,
-                          excitation_start_s=20 + (len(approach) + len(dwell)) / command_hz,
-                          excitation_seconds=seconds)
+    metadata = dict(center_ticks=center.tolist(), frequencies_hz=frequencies.tolist(),
+                    amplitudes_ticks=amplitude.tolist(), input_rank=rank,
+                    motion_seconds=len(commands) / command_hz,
+                    return_fraction=return_fraction, last_goal_ticks=retreat[-1].tolist(),
+                    phase_seed=seed, waveform="policy_replay" if replay else "multisine",
+                    excitation_start_s=20 + (len(approach) + len(dwell)) / command_hz,
+                    excitation_seconds=seconds)
+    if replay:
+        metadata["replay"] = {k: adaptive[k] for k in ("source_seed", "source_sha256", "windows",
+                                                       "commanded_spectrum", "scale_factor")}
+        metadata["replay"]["tail_enriched"] = adaptive.get("tail_enriched", False)
+    return commands, metadata
 
 
 def screen_motion(model, start, commands, zero, scale, profile_rate=None, command_hz=COMMAND_HZ):
@@ -176,28 +194,31 @@ def screen_motion(model, start, commands, zero, scale, profile_rate=None, comman
     sim.qpos[:] = (start - zero) * scale
     sim.ctrl[:] = sim.qpos
     profile = sim.qpos.copy()
-    model.opt.timestep = .01
+    dt = model.opt.timestep = .005 if command_hz == 40 else .01
+    substeps = round(1 / (command_hz * dt))
     lo, hi = model.jnt_range.T
     min_goal, min_pos, max_velocity = .2, .2, 0.0
-    prev_goal = profile.copy()
-    for requested in commands:
+    initial_goal = profile.copy()
+    goals = []
+    for index, requested in enumerate(commands):
         measured_ticks = np.rint(sim.qpos / scale + zero)
         goal = (np.clip(requested, measured_ticks - 97, measured_ticks + 97) - zero) * scale
         z.require(np.all((goal >= lo) & (goal <= hi)), "screened target outside joint limits")
         min_goal = min(min_goal, clearance.require_clear(goal / scale + zero))
-        for step in range(100 // command_hz):
+        goals.append(goal)
+        for step in range(substeps):
             if profile_rate is None:
                 sim.ctrl[:] = goal
             else:
-                delayed = prev_goal if step < 4 else goal
-                profile += np.clip(delayed - profile, -profile_rate * .01, profile_rate * .01)
+                source = math.floor(index + (step * dt - .04) * command_hz + 1e-9)
+                delayed = goals[source] if source >= 0 else initial_goal
+                profile += np.clip(delayed - profile, -profile_rate * dt, profile_rate * dt)
                 sim.ctrl[:] = profile
             mj.mj_step(model, sim)
             min_pos = min(min_pos, clearance.require_clear(sim.qpos / scale + zero))
             z.require(np.all((sim.qpos >= lo) & (sim.qpos <= hi)), "screened motion outside joint limits")
             max_velocity = max(max_velocity, float(np.max(np.abs(sim.qvel))) / (.229 * math.tau / 60))
             z.require(max_velocity <= VELOCITY_STOP, "screened motion exceeds velocity limit")
-        prev_goal = goal
     z.require(not any(w.number for w in sim.warning), "screened motion produced MuJoCo warnings")
     return dict(minimum_target_clearance_m=min_goal, minimum_motion_clearance_m=min_pos,
                 max_speed_raw_equivalent=max_velocity)
@@ -211,14 +232,16 @@ def run_trial(args, model, model_hash):
     z.require(not (z.CHECKS.disabled() or z.FULL.disabled()), "all hardware checks required")
     z.STOP = replace(z.STOP, velocity_raw=VELOCITY_STOP)
     adaptive = json.loads(args.adaptive_plan.read_text()) if args.adaptive_plan else None
-    command_hz = 20 if adaptive else COMMAND_HZ
+    command_hz = adaptive.get("command_hz", 20) if adaptive else COMMAND_HZ
+    z.require(command_hz in (10, 20, 40), "unsupported position command rate")
     profile_speed = 7 if args.extended_excitation else (5 if args.large_excitation else 2)
     profile_acceleration = z.PROFILE_ACCEL
     if adaptive:
         profile_speed = adaptive["profile_speed_raw"]
         profile_acceleration = adaptive["profile_acceleration_raw"]
+        accel_limit = 32 if command_hz == 40 else 14
         z.require(type(profile_speed) is type(profile_acceleration) is int
-                  and 7 <= profile_speed <= 11 and 4 <= profile_acceleration <= 14,
+                  and 7 <= profile_speed <= 11 and 4 <= profile_acceleration <= accel_limit,
                   "adaptive profile settings outside the screened range")
     profile_rate = .04621 * profile_speed / 2
     if args.large_excitation or adaptive:

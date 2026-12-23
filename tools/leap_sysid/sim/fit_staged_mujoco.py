@@ -12,6 +12,7 @@ import mujoco as mj
 import numpy as np
 from mujoco.rollout import Rollout
 from scipy.optimize import minimize
+from scipy.signal import butter, sosfiltfilt
 
 from collision_model import JOINTS, ROOT, load_hand_model
 
@@ -193,24 +194,44 @@ class Simulator:
         return pos[:, index] + (pos[:, index + 1] - pos[:, index]) * alpha[None, :, None]
 
 
-def calibrate(sim, model, train, inputs):
+def uniform_band(time, band):
+    grid = np.linspace(time[0], time[-1], len(time))
+    index = np.clip(np.searchsorted(time, grid, side="right") - 1, 0, len(time) - 2)
+    mix = (grid - time[index]) / (time[index + 1] - time[index])
+    sos = butter(3, band, btype="bandpass", fs=1 / (grid[1] - grid[0]), output="sos")
+    return index, mix[:, None], sos
+
+
+def band_component(values, interpolation):
+    index, mix, sos = interpolation
+    uniform = (1 - mix) * values[..., index, :] + mix * values[..., index + 1, :]
+    return sosfiltfilt(sos, uniform, axis=-2)
+
+
+def calibrate(sim, model, train, inputs, band=None, band_weight=0, warm_start=None, capture_weights=None):
     initial = get_parameters(model)
     # Retain armature, effort limits, link inertias and gravity. A small per-axis
     # torque bias absorbs static assembly/gravity discrepancies around this pose.
     limits = np.array([[0.6, 8.0], [0.015, 0.45], [0.0005, 0.06], [-0.065, 0.065]])
     unit = np.array([1.25, 0.11, 0.014, 0.025])[:, None]
 
+    bands = [uniform_band(capture.time, band) if band else None for capture in train]
+
     def score(population):
         losses = []
-        for capture, control in zip(train, inputs, strict=True):
+        for capture, control, interpolation in zip(train, inputs, bands, strict=True):
             predictions = sim.predict(population, capture, control)
-            losses.append(np.square(predictions - capture.position).mean(axis=1))
+            residual = predictions - capture.position
+            loss = np.square(residual).mean(axis=1)
+            if interpolation is not None:
+                loss += band_weight * np.square(band_component(residual, interpolation)).mean(axis=1)
+            losses.append(loss)
         prior = np.square((population - initial) / unit).sum(axis=1) * 0.15
-        return np.mean(losses, axis=0) + prior
+        return np.average(losses, axis=0, weights=capture_weights) + prior
 
-    best = initial.copy()
-    baseline = score(best[None])[0]
-    best_loss = baseline.copy()
+    baseline = score(initial[None])[0]
+    best = initial.copy() if warm_start is None else np.asarray(warm_start).copy()
+    best_loss = baseline.copy() if warm_start is None else score(best[None])[0]
     history = []
     for fraction in (1.0, 0.65, 0.40, 0.23, 0.13, 0.075):
         for index in (3, 0, 2, 1):

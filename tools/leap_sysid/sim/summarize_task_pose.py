@@ -58,6 +58,9 @@ def summarize(path):
         result["motor_id14"] = dict(start_ticks=thumb["motor_q"],
                                     center_ticks=twice_zero - design["center_ticks"][14],
                                     measured_center_ticks=twice_zero - result["excitation_center_measured_ticks"][14])
+    if design.get("waveform") == "policy_replay":
+        result["position_std_ticks"] = np.std(measured[use], axis=0).tolist()
+        return result
     result["excitation"] = {
         key: fit_amplitude(time[use] - start, np.asarray(values)[use], freqs)
         for key, values in (
