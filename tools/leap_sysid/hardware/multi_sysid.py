@@ -1,6 +1,7 @@
 """Simultaneous 16-axis low-amplitude SysID. Preview by default."""
 
 import argparse
+import gc
 import json
 import random
 import signal
@@ -82,6 +83,8 @@ def run(bus, events, amplitude=AMPLITUDE, amplitudes=None, steps=STEPS,
         sample("rest", rest_targets)
         time.sleep(max(0, z.STOP.sample_period_ms / 1000 - (z.clock()-start)))
 
+    gc_was_enabled = gc.isenabled()
+    gc.disable()
     try:
         for addr, size, key, value in z.SETTINGS:
             send(addr, size, [value] * AXES)
@@ -109,7 +112,11 @@ def run(bus, events, amplitude=AMPLITUDE, amplitudes=None, steps=STEPS,
             last_targets = targets
             z.require(z.clock() - enabled < max_enabled_seconds, "enable deadline")
     finally:
-        z.protected_shutdown(z.shutdown_all, bus, old, events)
+        try:
+            z.protected_shutdown(z.shutdown_all, bus, old, events)
+        finally:
+            if gc_was_enabled:
+                gc.enable()
 
 
 def main():

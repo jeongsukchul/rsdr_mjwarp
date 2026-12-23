@@ -7,23 +7,35 @@ from pathlib import Path
 import numpy as np
 
 
-def analyze(path):
+def analyze(path, allow_partial=False):
     events = [json.loads(line) for line in path.read_text().splitlines()]
     pre = next(e for e in events if e["event"] == "pre")
     design = next(e for e in events if e["event"] == "design")
-    samples = [e for e in events if e["event"] == "hold"]
+    all_samples = [e for e in events if e["event"] == "hold"]
     post = next(e for e in events if e["event"] == "post")
     steps = pre.get("steps", 800)
-    if (events[-1]["event"] != "complete" or not post.get("restored")
-            or len(samples) != len(design["offsets"]) or len(samples) != steps):
+    complete = events[-1]["event"] == "complete"
+    off_verified = any(e["event"] == "off" and e.get("verified") for e in events)
+    if not complete and allow_partial and events[-1]["event"] == "abort":
+        samples = []
+        for event in all_samples:
+            if event.get("step") != len(samples):
+                break
+            samples.append(event)
+    else:
+        samples = all_samples
+    if (not post.get("restored") or not off_verified or len(design["offsets"]) != steps
+            or (not complete and not allow_partial)
+            or (not complete and events[-1]["event"] != "abort")
+            or (complete and len(samples) != steps) or len(samples) < 100):
         raise ValueError("Incomplete run or settings not restored")
     center = np.asarray(design["center"], dtype=float)
     cmd = np.asarray([s["target"] for s in samples], dtype=float)
     q = np.asarray([[r["q"] for r in s["rows"]] for s in samples], dtype=float)
     traj = np.asarray([[r["traj"] for r in s["rows"]] for s in samples], dtype=float)
     cur = np.asarray([[r["cur"] for r in s["rows"]] for s in samples], dtype=float)
-    if (cmd.shape != (steps, 16) or q.shape != (steps, 16)
-            or not np.array_equal(cmd-center, np.asarray(design["offsets"]))
+    if (cmd.shape != (len(samples), 16) or q.shape != (len(samples), 16)
+            or not np.array_equal(cmd-center, np.asarray(design["offsets"][:len(samples)]))
             or any(s.get("step") != i for i, s in enumerate(samples))
             or any(r["goal"] != s["target"][i] for s in samples
                    for i, r in enumerate(s["rows"]))):
@@ -35,6 +47,10 @@ def analyze(path):
     split = int(len(x)*0.7)
     rank = int(np.linalg.matrix_rank(x[:split]))
     result = {"log": str(path), "seed": pre["seed"], "samples": len(samples),
+              "status": "complete" if complete else "partial",
+              "expected_samples": steps,
+              "abort_reason": None if complete else events[-1].get("reason"),
+              "excluded_failed_frames": len(all_samples)-len(samples),
               "amplitudes_ticks": pre.get("amplitudes_ticks", [pre["amplitude"]]*16),
               "duration_seconds": samples[-1]["t"]-samples[0]["t"],
               "input_rank": int(np.linalg.matrix_rank(cmd-center)),
@@ -139,8 +155,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path)
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--allow-partial", action="store_true",
+                        help="diagnose valid prefix of an aborted run after verified OFF")
     args = parser.parse_args()
-    output = json.dumps(analyze(args.log), ensure_ascii=False, indent=2, allow_nan=False)
+    output = json.dumps(analyze(args.log, args.allow_partial), ensure_ascii=False, indent=2, allow_nan=False)
     if args.out:
         args.out.write_text(output + "\n")
     print(output)

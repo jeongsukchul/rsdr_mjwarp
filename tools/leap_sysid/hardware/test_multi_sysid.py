@@ -2,6 +2,7 @@
 
 import unittest
 import json
+import gc
 import random
 import sys
 import tempfile
@@ -70,6 +71,7 @@ class MultiSysIDTest(unittest.TestCase):
 
     def test_failed_goal_stops_and_disarms_all(self):
         bus, events = Group(), []
+        gc_was_enabled = gc.isenabled()
 
         def fail(addr, values):
             if addr == 116:
@@ -80,6 +82,7 @@ class MultiSysIDTest(unittest.TestCase):
             self.trial(bus, events)
         self.assertTrue(all(not r["torque"] for r in bus.rows))
         self.assertTrue(events[-1]["restored"])
+        self.assertEqual(gc.isenabled(), gc_was_enabled)
 
     def test_analysis_rejects_incomplete_and_reports_rank(self):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -98,6 +101,19 @@ class MultiSysIDTest(unittest.TestCase):
             self.assertEqual(result["input_rank"], 16)
             self.assertIsNone(result["model"])
             self.assertEqual(result["heldout_persistence_rmse_ticks"], [0.0] * 16)
+            frames = [e for e in events if e["event"] == "hold"]
+            failed = dict(frames[200])
+            failed.pop("step")
+            partial = ([e for e in events if e["event"] in ("pre", "rest", "preload", "design", "enabled")]
+                       + frames[:200] + [failed]
+                       + [e for e in events if e["event"] in ("off", "post")]
+                       + [{"event": "abort", "reason": "test"}])
+            path.write_text("".join(json.dumps(e) + "\n" for e in partial))
+            with self.assertRaisesRegex(ValueError, "Incomplete"):
+                analyze(path)
+            report = analyze(path, allow_partial=True)
+            self.assertEqual((report["status"], report["samples"], report["excluded_failed_frames"]),
+                             ("partial", 200, 1))
             rng = random.Random(42)
             center = next(e["center"] for e in events if e["event"] == "design")
             for event in events:

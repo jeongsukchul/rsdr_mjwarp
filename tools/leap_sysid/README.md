@@ -81,6 +81,8 @@ ID 3 동적 SysID는 `zero_hold.py`의 Goal Current와 전류·속도·온도·�
 
 이 수집기는 ZERO_HOLD의 설정과 감시·OFF 복구 코드를 공유한다. 미리보기는 쓰지 않으며, 실기 시험에는 `--arm`과 `SYSID-ALL` 확인이 필요하다. 데이터는 `new_logs/multi_sysid_*.jsonl`에 남고, 도중 중단된 파일은 분석기에서 거부한다.
 
+장시간 수집 중에는 Python 순환 참조 가비지 컬렉션을 일시 중지하고 OFF 복구 후 원래 상태로 되돌린다. 이는 측정 지연을 줄이기 위한 조치로, 통신 지연 제한을 바꾸지 않는다. 중단된 기록의 유효한 앞부분을 진단할 때만 분석기에 `--allow-partial`을 주며, 보고서에는 partial 상태와 제외된 실패 프레임 수가 표시된다. OFF 및 설정 복원이 확인되지 않은 기록은 거부한다.
+
 ```bash
 python tools/leap_sysid/hardware/multi_sysid.py
 python tools/leap_sysid/hardware/multi_sysid.py --arm --port /dev/ttyUSB0
