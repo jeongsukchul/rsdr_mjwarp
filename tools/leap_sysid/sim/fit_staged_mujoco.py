@@ -29,11 +29,15 @@ class Capture:
     goal: np.ndarray
     trajectory: np.ndarray
     position: np.ndarray
-    initial_velocity: np.ndarray
+    velocity: np.ndarray
     profile_velocity_raw: int
     profile_acceleration_raw: int
     servo_settings: tuple
     base_frequency_hz: float
+
+    @property
+    def initial_velocity(self):
+        return self.velocity[0]
 
 
 def read_capture(path, model_hash, base_frequency_hz):
@@ -84,7 +88,7 @@ def read_capture(path, model_hash, base_frequency_hz):
         raise ValueError(f"firmware profile settings changed in {path.name}")
     return Capture(path.name, hashlib.sha256(raw).hexdigest(), t, tc, expected - zero,
                    trajectory - zero, position - zero,
-                   np.asarray([r["v"] for r in frames[0]["rows"]]) * VELOCITY_RAD_S,
+                   np.asarray([[r["v"] for r in frame["rows"]] for frame in frames]) * VELOCITY_RAD_S,
                    speeds.pop(), accel.pop(), settings.pop(), base_frequency_hz)
 
 
