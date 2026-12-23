@@ -15,6 +15,8 @@ class Fake:
             "goal": q,
             "traj": q,
             "tick": 0,
+            "pwm": 0,
+            "gv": 0,
             "cur": 0,
             "v": 0,
             "temp": 21,
@@ -424,6 +426,14 @@ class TestGroup(unittest.TestCase):
         bus.h.readRx.side_effect = lambda p, i, n: ([], -3001, 0)
         with self.assertRaisesRegex(RuntimeError, "sync read"):
             bus.sync_rows()
+
+    def test_signed_pwm_and_velocity_trajectory_decode(self):
+        raw = bytearray(83)
+        raw[124-64:126-64] = (-123).to_bytes(2, "little", signed=True)
+        raw[136-64:140-64] = (-456).to_bytes(4, "little", signed=True)
+        row = z.Bus.decode(raw)
+        self.assertEqual(row["pwm"], -123)
+        self.assertEqual(row["gv"], -456)
 
 
 class TestFailureLocation(unittest.TestCase):

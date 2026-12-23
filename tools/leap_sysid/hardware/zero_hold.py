@@ -86,9 +86,11 @@ FIELDS = {
     "speed": (112, 4),
     "goal": (116, 4),
     "tick": (120, 2),
+    "pwm": (124, 2),
     "cur": (126, 2),
     "v": (128, 4),
     "q": (132, 4),
+    "gv": (136, 4),
     "traj": (140, 4),
     "voltage": (144, 2),
     "temp": (146, 1),
@@ -163,7 +165,7 @@ class Bus:
             k: int.from_bytes(
                 data[a - 64 : a - 64 + n],
                 "little",
-                signed=k in ("watch", "cur", "v", "q", "traj", "goal"),
+                signed=k in ("watch", "pwm", "cur", "v", "q", "gv", "traj", "goal"),
             )
             for k, (a, n) in FIELDS.items()
         }

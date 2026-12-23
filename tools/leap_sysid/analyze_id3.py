@@ -31,6 +31,12 @@ def summarize(path):
         worst = max(samples, key=lambda row: abs(row["cmd"]-row["q"]))
         result["worst_sample"] = {key: worst[key]
                                   for key in ("sec", "cmd", "traj", "q", "cur", "v")}
+        lo, hi = result["ranges"]["cmd"]
+        outside = next((row for row in samples if not lo <= row["traj"] <= hi), None)
+        result["first_trajectory_outside_command_range"] = (
+            {key: outside[key] for key in ("sec", "cmd", "traj", "q", "gv", "cur", "v")}
+            if outside else None
+        )
     return result
 
 

@@ -22,6 +22,12 @@ class MultiSysIDTest(unittest.TestCase):
             self.assertTrue(all(abs(a-b) <= 1 for x, y in zip(plan, plan[1:])
                                 for a, b in zip(x, y)))
             self.assertEqual(len({tuple(row[i] for row in plan) for i in range(16)}), 16)
+        amplitudes = [8 if i in (0, 8) else 4 for i in range(16)]
+        plan = m.excitation(4, amplitudes)
+        self.assertTrue(all(abs(value) <= amplitudes[i]
+                            for row in plan for i, value in enumerate(row)))
+        with self.assertRaisesRegex(RuntimeError, "16 amplitudes"):
+            m.excitation(4, [4] * 15)
 
     def trial(self, bus, events):
         with patch.object(z, "clock", lambda: bus.t), patch.object(z.time, "sleep", bus.sleep):
