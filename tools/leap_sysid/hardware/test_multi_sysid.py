@@ -14,13 +14,14 @@ from test_zero_hold import Group
 
 class MultiSysIDTest(unittest.TestCase):
     def test_plan_is_bounded_and_distinct(self):
-        plan = m.excitation()
-        self.assertEqual(len(plan), 800)
-        self.assertTrue(all(len(row) == 16 for row in plan))
-        self.assertTrue(all(abs(x) <= 2 for row in plan for x in row))
-        self.assertTrue(all(abs(a-b) <= 1 for x, y in zip(plan, plan[1:])
-                            for a, b in zip(x, y)))
-        self.assertEqual(len({tuple(row[i] for row in plan) for i in range(16)}), 16)
+        for amplitude in (2, 4):
+            plan = m.excitation(amplitude)
+            self.assertEqual(len(plan), 800)
+            self.assertTrue(all(len(row) == 16 for row in plan))
+            self.assertTrue(all(abs(x) <= amplitude for row in plan for x in row))
+            self.assertTrue(all(abs(a-b) <= 1 for x, y in zip(plan, plan[1:])
+                                for a, b in zip(x, y)))
+            self.assertEqual(len({tuple(row[i] for row in plan) for i in range(16)}), 16)
 
     def trial(self, bus, events):
         with patch.object(z, "clock", lambda: bus.t), patch.object(z.time, "sleep", bus.sleep):
