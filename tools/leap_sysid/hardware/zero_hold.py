@@ -5,6 +5,7 @@ import json
 import signal
 import sys
 import time
+import traceback
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -321,7 +322,9 @@ def shutdown(bus, old, events):
             break
         except Exception as exc:  # noqa: BLE001 - retry OFF for any SDK failure
             try:
-                print("OFF UNVERIFIED - CUT POWER NOW", exc, file=sys.stderr, flush=True)
+                print(
+                    "OFF UNVERIFIED - CUT POWER NOW", exc, file=sys.stderr, flush=True
+                )
             except OSError:
                 pass  # Lost SSH terminal must not prevent the next OFF attempt.
             events.append({"event": "off_error", "error": str(exc)})
@@ -537,7 +540,9 @@ def shutdown_all(bus, old, events):
             break
         except Exception as exc:  # noqa: BLE001 - retry OFF on every SDK error
             try:
-                print("OFF UNVERIFIED - CUT POWER NOW", exc, file=sys.stderr, flush=True)
+                print(
+                    "OFF UNVERIFIED - CUT POWER NOW", exc, file=sys.stderr, flush=True
+                )
             except OSError:
                 pass  # Lost SSH terminal must not prevent the next OFF attempt.
             events.append({"event": "off_error", "error": str(exc)})
@@ -656,6 +661,28 @@ def run_all(bus, arm, events):
         protected_shutdown(shutdown_all, bus, old, events)
 
 
+def report_failure(events, exc):
+    """Report after shutdown. Point to the failing check, not its require() helper."""
+    cause = exc
+    seen = set()
+    while cause.__cause__ is not None and id(cause) not in seen:
+        seen.add(id(cause))
+        cause = cause.__cause__
+    frames = traceback.extract_tb(cause.__traceback__)
+    details = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+    failure = {"event": "abort", "reason": repr(exc), "traceback": details}
+    location = ""
+    if frames:
+        frame = frames[-1]
+        if len(frames) > 1 and frame.name == "require" and frame.filename == __file__:
+            frame = frames[-2]
+        failure.update(file=frame.filename, line=frame.lineno, function=frame.name)
+        location = f"{frame.filename}:{frame.lineno} ({frame.name})"
+    events.append(failure)
+    print(details, end="", file=sys.stderr)
+    print("ABORT", location, repr(exc), file=sys.stderr, flush=True)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--port")
@@ -724,16 +751,18 @@ def main():
             run(bus, args.arm, events)
             events.append({"event": "complete", "armed": args.arm})
         except (Exception, KeyboardInterrupt) as exc:  # noqa: BLE001 - log abort before exit
-            events.append({"event": "abort", "reason": repr(exc)})
-            print("ABORT", repr(exc), file=sys.stderr)
+            report_failure(events, exc)
             return 1
         finally:
             if bus.p.is_open:
-                bus.p.closePort()
+                try:
+                    bus.p.closePort()
+                except Exception as exc:  # noqa: BLE001 - preserve any prior abort log
+                    report_failure(events, exc)
             for event in events:
                 print(json.dumps(event), file=log)
             print(path)
-    return 0
+    return int(events[-1]["event"] == "abort")
 
 
 if __name__ == "__main__":

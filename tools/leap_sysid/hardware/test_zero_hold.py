@@ -337,5 +337,37 @@ class TestGroup(unittest.TestCase):
             bus.sync_rows()
 
 
+class TestFailureLocation(unittest.TestCase):
+    def test_abort_location(self):
+        import io
+        from pathlib import Path
+
+        for b, expected in [(Fake(2105), "run"), (Group(), "guard")]:
+            if isinstance(b, Group):
+                b.inject = lambda a, _v, b=b: (
+                    b.rows[8].update(cur=70) if a == 116 else None
+                )
+            events = []
+            with patch.object(z.sys, "stderr", new_callable=io.StringIO) as err:
+                try:
+                    trial(b)
+                except RuntimeError as exc:
+                    z.report_failure(events, exc)
+                else:
+                    self.fail("expected a simulated stop")
+            event = z.json.loads(z.json.dumps(events[-1]))
+            self.assertEqual(event["function"], expected)
+            self.assertEqual(Path(event["file"]).name, "zero_hold.py")
+            self.assertIn(
+                "require(",
+                Path(event["file"]).read_text().splitlines()[event["line"] - 1],
+            )
+            self.assertIn(f"zero_hold.py:{event['line']}", err.getvalue())
+            self.assertIn("Traceback", event["traceback"])
+            if expected == "guard":
+                self.assertIn("ID 8 hold", event["reason"])
+                self.assertIn("current", event["traceback"])
+
+
 if __name__ == "__main__":
     unittest.main()
