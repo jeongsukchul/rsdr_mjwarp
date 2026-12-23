@@ -68,7 +68,7 @@ def trial(b, arm=True):
 class Test(unittest.TestCase):
     def test_switches(self):
         cases = {
-            "current": {"cur": 300},
+            "current": {"cur": 500},
             "velocity": {"v": 9},
             "temperature": {"temp": 38},
             "voltage_min": {"voltage": 47},
@@ -107,7 +107,7 @@ class Test(unittest.TestCase):
 
         b = Fake()
         pre = {"event": "pre", "rows": b.scan(), "axis": 3, "target": 2048}
-        sample = b.r | {"torque": 1, "event": "hold", "t": 1, "read_ms": 1, "cur": 300}
+        sample = b.r | {"torque": 1, "event": "hold", "t": 1, "read_ms": 1, "cur": 500}
         data = "".join(z.json.dumps(r) + "\n" for r in [pre, sample])
         log = Mock()
         log.open.side_effect = [StringIO(data), StringIO(data)]
@@ -147,7 +147,7 @@ class Test(unittest.TestCase):
 
     def test_trip(self):
         for key, value in {
-            "cur": -300,
+            "cur": -500,
             "v": 9,
             "temp": 38,
             "voltage": 47,
@@ -372,7 +372,7 @@ class TestGroup(unittest.TestCase):
                     if kind == "interrupt":
                         raise KeyboardInterrupt
                     if kind == "current":
-                        bus.rows[8]["cur"] = 300
+                        bus.rows[8]["cur"] = 500
                 if a == 116 and kind == "goal":
                     bus.rows[4]["goal"] += 1
 
@@ -432,7 +432,7 @@ class TestFailureLocation(unittest.TestCase):
         from pathlib import Path
 
         bad = Fake()
-        bad.fault = lambda bus: bus.r.update(cur=300)
+        bad.fault = lambda bus: bus.r.update(cur=500)
         for b, expected in [(bad, "guard")]:
             events = []
             with patch.object(z.sys, "stderr", new_callable=io.StringIO) as err:
