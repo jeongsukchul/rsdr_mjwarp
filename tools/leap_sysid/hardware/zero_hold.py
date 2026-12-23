@@ -27,7 +27,8 @@ class Limits:
     voltage_min_dV: int = 47
     voltage_max_dV: int = 55
     watchdog_20ms: int = 5
-    max_transaction_ms: float = 12.0
+    # Allow a transient host scheduling delay; sample-gap and bus watchdog still apply.
+    max_transaction_ms: float = 25.0
     max_sample_gap_ms: float = 30.0
     sample_period_ms: float = 12.5
     rest_samples: int = 40

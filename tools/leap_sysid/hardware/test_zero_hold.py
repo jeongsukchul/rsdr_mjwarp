@@ -86,7 +86,7 @@ class Test(unittest.TestCase):
                     z.guard(row, 2048, True, row["goal"])
                 z.guard(row, 2048, True, row["goal"], opts)
         for name, values in [
-            ("read_deadline", (12, 0.01)),
+            ("read_deadline", (25, 0.01)),
             ("sample_gap", (1, 0.04)),
         ]:
             with self.assertRaises(RuntimeError):
@@ -94,6 +94,13 @@ class Test(unittest.TestCase):
             z.timing(z.Checks(**{name: False}), *values, 0)
         with self.assertRaises(TypeError):
             z.Checks(current="False")
+
+    def test_read_deadline_and_sample_gap_are_independent(self):
+        z.timing(z.FULL, 24.9, 0.025, 0.0)
+        with self.assertRaisesRegex(RuntimeError, "read deadline"):
+            z.timing(z.FULL, 25.0, 0.025, 0.0)
+        with self.assertRaisesRegex(RuntimeError, "late frame"):
+            z.timing(z.FULL, 10.0, 0.031, 0.0)
 
     def test_diagnostics_never_arm(self):
         b = Fake(2051)
@@ -177,7 +184,7 @@ class Test(unittest.TestCase):
 
     def test_timeout(self):
         b = Fake()
-        b.fault = lambda bus: bus.sleep(0.02)
+        b.fault = lambda bus: bus.sleep(0.03)
         with self.assertRaisesRegex(RuntimeError, "deadline"):
             trial(b)
         self.assertEqual(b.r["torque"], 0)
