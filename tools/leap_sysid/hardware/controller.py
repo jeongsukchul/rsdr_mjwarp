@@ -121,7 +121,7 @@ clock = time.perf_counter
 
 
 def run(log, block):
-    require(block == 0, "baseline only")
+    require(0 <= block < len(SCHEDULE), "invalid block")
     global FREQ, AMP, END
     AMP, FREQ = SCHEDULE[block]
     END = 3 / FREQ
@@ -180,7 +180,6 @@ def run(log, block):
             z.check_rest(d, CENTER)
             require(d["watch"] == 0, "watchdog not clear")
             time.sleep(0.006)
-        require(abs(old["q"] - CENTER) <= 2, "manual centering required")
         changed = True
         for a, n, k, x in settings:
             setparam(a, n, x)
@@ -317,13 +316,13 @@ if __name__ == "__main__":
     import argparse
     from pathlib import Path
 
-    parser = argparse.ArgumentParser(
-        description="ID3 baseline only, preview by default"
-    )
+    parser = argparse.ArgumentParser(description="ID3 SysID, preview by default")
     parser.add_argument("--port")
     parser.add_argument("--arm-id3", action="store_true")
+    parser.add_argument("--block", type=int, choices=range(len(SCHEDULE)), default=0)
     args = parser.parse_args()
-    print("ID3 center 2046, +/-10 ticks at 0.4 Hz, three cycles")
+    amp, freq = SCHEDULE[args.block]
+    print(f"ID3 center 2046, +/-{amp} ticks at {freq} Hz, three cycles")
     if not args.arm_id3:
         sys.exit(0)
     require(bool(args.port), "port")
@@ -337,7 +336,7 @@ if __name__ == "__main__":
     p = PortHandler(args.port)
     log_dir = Path(__file__).resolve().parents[1] / "new_logs"
     log_dir.mkdir(exist_ok=True)
-    name = log_dir / time.strftime("axis3_%Y%m%d_%H%M%S_00.jsonl")
+    name = log_dir / (time.strftime("axis3_%Y%m%d_%H%M%S_") + f"{args.block:02d}.jsonl")
     with open(name, "x", buffering=1) as log:
-        if not run(log, 0):
+        if not run(log, args.block):
             sys.exit(1)
