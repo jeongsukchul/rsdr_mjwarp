@@ -316,14 +316,18 @@ def shutdown(bus, old, events):
     require(attempt == 0, "OFF required retry, inspect communication")
 
 
-def run(bus, arm, events):
+def run(bus, arm, events, hold_seconds=None, model_recovery=False):
+    hold_seconds = STOP.hold_seconds if hold_seconds is None else hold_seconds
+    require(hold_seconds in (10.0, 20.0), "invalid hold duration")
+    max_enabled_seconds = hold_seconds + 0.25
     if arm:
         require(
             not CHECKS.disabled() and not FULL.disabled(),
             "all checks required for torque",
         )
     if bus.axis == "all":
-        return run_all(bus, arm, events)
+        return run_all(bus, arm, events, hold_seconds, model_recovery)
+    require(not model_recovery, "model recovery requires --id all")
     checks = Checks() if arm else CHECKS
     t0 = clock()
     rows = bus.scan()
@@ -339,7 +343,8 @@ def run(bus, arm, events):
             "rows": rows,
             "axis": axis,
             "target": target,
-            "limits": asdict(STOP),
+            "limits": asdict(STOP) | {"hold_seconds": hold_seconds,
+                                      "max_enabled_seconds": max_enabled_seconds},
             "settings": SETTINGS,
         }
     )
@@ -407,12 +412,12 @@ def run(bus, arm, events):
         j = 0
         while True:
             time.sleep(max(0, begin + j * STOP.sample_period_ms / 1000 - clock()))
-            require(clock() - enabled < STOP.max_enabled_seconds, "enable deadline")
+            require(clock() - enabled < max_enabled_seconds, "enable deadline")
             r = sample("hold")
             guard(r, target, True, target)
             require(all(r[k] == v for _, _, k, v in SETTINGS), "settings changed")
-            require(clock() - enabled < STOP.max_enabled_seconds, "enable deadline")
-            if clock() - begin >= STOP.hold_seconds:
+            require(clock() - enabled < max_enabled_seconds, "enable deadline")
+            if clock() - begin >= hold_seconds:
                 return
             j += 1
     finally:
@@ -541,7 +546,10 @@ def shutdown_all(bus, old, events):
     require(attempt == 0, "OFF required retry, inspect communication")
 
 
-def run_all(bus, arm, events):
+def run_all(bus, arm, events, hold_seconds=None, model_recovery=False):
+    hold_seconds = STOP.hold_seconds if hold_seconds is None else hold_seconds
+    require(hold_seconds in (10.0, 20.0), "invalid hold duration")
+    max_enabled_seconds = hold_seconds + 0.25
     require(
         not arm or not (CHECKS.disabled() or FULL.disabled()),
         "all checks required for torque",
@@ -550,6 +558,11 @@ def run_all(bus, arm, events):
     origin = clock()
     old = bus.scan()
     targets = [zero(i, r["q"]) for i, r in enumerate(old)]
+    recovery = None
+    if model_recovery:
+        from model_limits import RecoveryGuard
+        recovery = RecoveryGuard(old, targets)
+        print("Nominal model recovery: initial outside IDs", recovery.outside, flush=True)
     events.append(
         {
             "event": "pre",
@@ -559,7 +572,11 @@ def run_all(bus, arm, events):
             "armed_run": arm,
             "checks": asdict(checks),
             "settings": SETTINGS,
-            "limits": asdict(STOP),
+            "limits": asdict(STOP) | {"hold_seconds": hold_seconds,
+                                      "max_enabled_seconds": max_enabled_seconds},
+            "model_recovery": ({"bounds": recovery.bounds, "outside": recovery.outside,
+                                "source_sha256": recovery.cfg["source_sha256"]}
+                               if recovery else None),
         }
     )
     start_all(old, targets)
@@ -580,6 +597,8 @@ def run_all(bus, arm, events):
             frame["initial_goals"] = initial_goals
         events.append(frame)
         validate_all(frame, old, targets, previous, checks)
+        if recovery:
+            recovery.observe(rows, stage)
         previous = frame
         return rows
 
@@ -608,6 +627,8 @@ def run_all(bus, arm, events):
                 and all(r["torque"] == r["hw"] == 0 and r[k] == v for r in rows),
                 ("setup readback", k),
             )
+            if recovery:
+                recovery.observe(rows, "setup")
         previous = None
         preload_rows = sample("preload")
         previous_goals = [r["goal"] for r in preload_rows]
@@ -618,11 +639,11 @@ def run_all(bus, arm, events):
         begin = clock()
         while True:
             before = clock()
-            require(before - enabled < STOP.max_enabled_seconds, "enable deadline")
+            require(before - enabled < max_enabled_seconds, "enable deadline")
             sample("hold")
             now = clock()
-            require(now - enabled < STOP.max_enabled_seconds, "enable deadline")
-            if now - begin >= STOP.hold_seconds:
+            require(now - enabled < max_enabled_seconds, "enable deadline")
+            if now - begin >= hold_seconds:
                 return
             time.sleep(max(0, period - (now - before)))
     finally:
@@ -654,6 +675,8 @@ def report_failure(events, exc):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--port")
+    p.add_argument("--hold-seconds", type=float, choices=(10.0, 20.0), default=10.0)
+    p.add_argument("--model-recovery", action="store_true", help="guard 16-axis nominal model limits")
     p.add_argument(
         "--id",
         type=lambda x: "all" if x == "all" else int(x),
@@ -667,6 +690,8 @@ def main():
         "--replay", type=Path, help="evaluate zero_hold JSONL without a device"
     )
     args = p.parse_args()
+    if args.model_recovery and args.id != "all":
+        p.error("--model-recovery requires --id all")
     effective = Checks() if args.arm else CHECKS
     print(
         json.dumps(
@@ -676,7 +701,9 @@ def main():
                 "disabled": effective.disabled(),
                 "zero_mod_4096": ZERO if args.id == "all" else ZERO[args.id],
                 "settings": SETTINGS,
-                "limits": asdict(STOP),
+                "limits": asdict(STOP) | {"hold_seconds": args.hold_seconds,
+                                          "max_enabled_seconds": args.hold_seconds + 0.25},
+                "model_recovery": args.model_recovery,
             },
             indent=2,
         )
@@ -716,7 +743,7 @@ def main():
     with path.open("x") as log:
         try:
             bus.open()
-            run(bus, args.arm, events)
+            run(bus, args.arm, events, args.hold_seconds, args.model_recovery)
             events.append({"event": "complete", "armed": args.arm})
         except (Exception, KeyboardInterrupt) as exc:  # noqa: BLE001 - log abort before exit
             report_failure(events, exc)

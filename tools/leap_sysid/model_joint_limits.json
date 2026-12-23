@@ -1,0 +1,9 @@
+{
+  "source": "leap_rh_mjx.xml",
+  "source_sha256": "c845bc33d8d63a02192cd1144ba2589478035898835f4cc6e141eab7133eb988",
+  "ticks_per_turn": 4096,
+  "names": ["if_mcp", "if_rot", "if_pip", "if_dip", "mf_mcp", "mf_rot", "mf_pip", "mf_dip", "rf_mcp", "rf_rot", "rf_pip", "rf_dip", "th_cmc", "th_axl", "th_mcp", "th_ipl"],
+  "limits_rad": [[-0.314, 2.23], [-1.047, 1.047], [-0.506, 1.885], [-0.366, 2.042], [-0.314, 2.23], [-1.047, 1.047], [-0.506, 1.885], [-0.366, 2.042], [-0.314, 2.23], [-1.047, 1.047], [-0.506, 1.885], [-0.366, 2.042], [-0.349, 2.094], [-0.349, 2.094], [-0.47, 2.443], [-1.34, 1.88]],
+  "zero_ticks": [2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 0, 2048, 2048],
+  "note": "Nominal model-to-motor mapping; not a measurement of physical mechanical stops."
+}
