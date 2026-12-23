@@ -11,7 +11,7 @@ from pathlib import Path
 
 # Temporary RAM values, in Dynamixel register units. Not MuJoCo gain units.
 P_GAIN, I_GAIN, D_GAIN = 600, 0, 200
-GOAL_CURRENT_RAW = 80
+GOAL_CURRENT_RAW = 200
 PROFILE_ACCEL, PROFILE_SPEED = 2, 2
 BAUD = 4_000_000
 TURN = 4096

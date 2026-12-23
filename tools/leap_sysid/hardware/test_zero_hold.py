@@ -186,7 +186,7 @@ class Test(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "cut power"):
             trial(b)
         self.assertEqual(b.writes[-3:], [(64, 0)] * 3)
-        self.assertEqual(b.r["gc"], 80)
+        self.assertEqual(b.r["gc"], z.GOAL_CURRENT_RAW)
 
 
 class Group(Fake):
@@ -373,7 +373,7 @@ class TestGroup(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "OFF unverified"):
             trial(b)
         self.assertEqual(b.writes[-3:], [(64, [0] * 16)] * 3)
-        self.assertTrue(all(r["gc"] == 80 for r in b.rows))
+        self.assertTrue(all(r["gc"] == z.GOAL_CURRENT_RAW for r in b.rows))
 
     def test_packet_layout_and_missing_reply(self):
         from unittest.mock import Mock
