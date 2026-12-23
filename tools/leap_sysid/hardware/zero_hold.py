@@ -31,8 +31,8 @@ class Limits:
     max_sample_gap_ms: float = 30.0
     sample_period_ms: float = 12.5
     rest_samples: int = 40
-    hold_seconds: float = 3.0
-    max_enabled_seconds: float = 3.25
+    hold_seconds: float = 10.0
+    max_enabled_seconds: float = 10.25
     off_attempts: int = 3
 
 
