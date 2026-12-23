@@ -1,4 +1,4 @@
-"""LEAP XC330 mode 5. One joint, already at calibrated zero. No homing sweep."""
+"""LEAP XC330 mode 5. One or all joints, already at calibrated zero. No homing sweep."""
 
 import argparse
 import json
@@ -145,7 +145,30 @@ class Bus:
         return bytes(data)
 
     def sample(self, axis):
-        data = self.read(axis, 64, 83)
+        return self.decode(self.read(axis, 64, 83))
+
+    def sync_rows(self):
+        order = list(reversed(range(16)))
+        rc = self.h.syncReadTx(self.p, 64, 83, order, len(order), False)
+        require(rc == 0, ("sync read tx", rc))
+        rows = [None] * 16
+        for axis in order:
+            data, rc, err = self.h.readRx(self.p, axis, 83)
+            require(rc == err == 0 and len(data) == 83, ("sync read", axis, rc, err))
+            rows[axis] = self.decode(bytes(data))
+        return rows
+
+    def sync_set(self, a, n, values):
+        require(len(values) == 16, "expected exactly 16 values")
+        param = []
+        for i, value in enumerate(values):
+            param.append(i)
+            param.extend(value.to_bytes(n, "little", signed=a == 116))
+        rc = self.h.syncWriteTxOnly(self.p, a, n, param, len(param))
+        require(rc == 0, ("sync write", a, rc))
+
+    @staticmethod
+    def decode(data):
         return {
             k: int.from_bytes(
                 data[a - 64 : a - 64 + n],
@@ -175,6 +198,11 @@ class Bus:
             require(r["torque"] == r["hw"] == r["watch"] == 0, ("bus not idle", i))
             rows.append(r)
         return rows
+
+    def prepare_off(self):
+        # This port is exclusively owned by this single-threaded script.
+        # A signal during SDK RX can leave its in-process busy flag set.
+        self.p.is_using = False
 
     def set(self, a, n, value):
         data = value.to_bytes(n, "little", signed=a == 116)
@@ -252,6 +280,8 @@ def replay(path, checks):
     with path.open(encoding="utf-8") as src:
         pre = json.loads(src.readline())
         require(pre["event"] == "pre", "expected zero_hold log")
+        if pre["axis"] == "all":
+            return replay_all(src, pre, checks)
         start = pre["rows"][pre["axis"]]["q"]
         target = pre["target"]
         require(
@@ -285,10 +315,15 @@ def replay(path, checks):
 def shutdown(bus, old, events):
     for attempt in range(STOP.off_attempts):
         try:
+            if isinstance(bus, Bus):
+                bus.prepare_off()
             bus.set(64, 1, 0)
             break
         except Exception as exc:  # noqa: BLE001 - retry OFF for any SDK failure
-            print("OFF UNVERIFIED - CUT POWER NOW", exc, file=sys.stderr, flush=True)
+            try:
+                print("OFF UNVERIFIED - CUT POWER NOW", exc, file=sys.stderr, flush=True)
+            except OSError:
+                pass  # Lost SSH terminal must not prevent the next OFF attempt.
             events.append({"event": "off_error", "error": str(exc)})
     else:
         raise RuntimeError("OFF unverified, cut power immediately")
@@ -317,6 +352,8 @@ def run(bus, arm, events):
             not CHECKS.disabled() and not FULL.disabled(),
             "all checks required for torque",
         )
+    if bus.axis == "all":
+        return run_all(bus, arm, events)
     checks = Checks() if arm else CHECKS
     t0 = clock()
     rows = bus.scan()
@@ -407,23 +444,227 @@ def run(bus, arm, events):
                 return
             j += 1
     finally:
-        # A second terminal interrupt must not cancel the OFF sequence.
-        handlers = {
-            sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)
-        }
+        protected_shutdown(shutdown, bus, old, events)
+
+
+def protected_shutdown(cleanup, bus, old, events):
+    signals = [signal.SIGINT, signal.SIGTERM]
+    if hasattr(signal, "SIGHUP"):
+        signals.append(signal.SIGHUP)
+    handlers = {sig: signal.getsignal(sig) for sig in signals}
+    try:
+        for sig in handlers:
+            signal.signal(sig, signal.SIG_IGN)
+        cleanup(bus, old, events)
+    finally:
+        for sig, handler in handlers.items():
+            signal.signal(sig, handler)
+
+
+def start_all(rows, targets, checks):
+    require(len(rows) == len(targets) == 16, "incomplete start frame")
+    errors = [r["q"] - target for r, target in zip(rows, targets, strict=True)]
+    print("ID 0..15 signed zero errors (ticks):", errors)
+    bad = {i: e for i, e in enumerate(errors) if abs(e) > STOP.start_error_ticks}
+    require(not checks.start_error or not bad, ("outside start window, no motion", bad))
+
+
+def validate_all(frame, old, targets, previous, checks):
+    rows = frame["rows"]
+    stage = frame["event"]
+    require(len(rows) == 16, "incomplete sync frame")
+    for i, r in enumerate(rows):
         try:
-            for sig in handlers:
-                signal.signal(sig, signal.SIG_IGN)
-            shutdown(bus, old, events)
-        finally:
-            for sig, handler in handlers.items():
-                signal.signal(sig, handler)
+            last = (
+                None
+                if previous is None
+                else (previous["t"], previous["rows"][i]["tick"])
+            )
+            timing(checks, frame["read_ms"], frame["t"], r["tick"], last)
+            q = old[i]["q"]
+            if stage in ("rest", "preload"):
+                check_rest(r, q, targets[i], checks)
+            else:
+                guard(
+                    r, q, targets[i], True, targets[i] if stage == "hold" else q, checks
+                )
+            if stage == "rest":
+                require(r["watch"] == 0, "watchdog not clear")
+            else:
+                require(all(r[k] == v for _, _, k, v in SETTINGS), "settings mismatch")
+            if stage == "preload":
+                require(r["q"] == q, "preload mismatch")
+            if stage == "enabled":
+                require(
+                    abs(r["q"] - targets[i]) <= STOP.start_error_ticks,
+                    "enable mismatch",
+                )
+        except RuntimeError as exc:
+            raise RuntimeError(f"ID {i} {stage}: {exc}") from exc
+
+
+def replay_all(src, pre, checks):
+    old = pre["rows"]
+    targets = pre["target"]
+    start_all(old, targets, checks)
+    last = None
+    count = 0
+    for line in src:
+        frame = json.loads(line)
+        stage = frame["event"]
+        if stage in ("abort", "complete"):
+            print("Original result:", stage, frame.get("reason", ""))
+        if stage not in ("rest", "preload", "enabled", "hold"):
+            continue
+        validate_all(frame, old, targets, None if stage == "preload" else last, checks)
+        last = frame
+        count += 1
+    require(count > 0, "no recorded samples")
+    print(f"Diagnostics only: {count} recorded 16-axis frames evaluated.")
+
+
+def shutdown_all(bus, old, events):
+    # Sync Write has no per-axis acknowledgement. Require fresh readback.
+    for attempt in range(STOP.off_attempts):
+        try:
+            if isinstance(bus, Bus):
+                bus.prepare_off()
+            bus.sync_set(64, 1, [0] * 16)
+            rows = bus.sync_rows()
+            require(
+                len(rows) == 16 and all(r["torque"] == 0 for r in rows), "partial OFF"
+            )
+            break
+        except Exception as exc:  # noqa: BLE001 - retry OFF on every SDK error
+            try:
+                print("OFF UNVERIFIED - CUT POWER NOW", exc, file=sys.stderr, flush=True)
+            except OSError:
+                pass  # Lost SSH terminal must not prevent the next OFF attempt.
+            events.append({"event": "off_error", "error": str(exc)})
+    else:
+        raise RuntimeError("OFF unverified, cut power immediately")
+    events.append({"event": "off", "verified": True, "rows": rows})
+    require(
+        all(r["hw"] == 0 and r["watch"] in (0, STOP.watchdog_20ms) for r in rows),
+        "OFF confirmed, inspect hardware before restoration",
+    )
+    for a, n, k, _ in reversed(SETTINGS):
+        bus.sync_set(a, n, [r[k] for r in old])
+        rows = bus.sync_rows()
+        require(
+            len(rows) == 16
+            and all(
+                r["torque"] == r["hw"] == 0 and r[k] == old[i][k]
+                for i, r in enumerate(rows)
+            ),
+            ("restore mismatch", k),
+        )
+    post = bus.scan()
+    require(
+        len(post) == 16
+        and all(
+            r[k] == old[i][k] for i, r in enumerate(post) for _, _, k, _ in SETTINGS
+        ),
+        "post mismatch",
+    )
+    events.append({"event": "post", "rows": post, "restored": True})
+    print("16/16 OFF, RAM settings restored", flush=True)
+    require(attempt == 0, "OFF required retry, inspect communication")
+
+
+def run_all(bus, arm, events):
+    require(
+        not arm or not (CHECKS.disabled() or FULL.disabled()),
+        "all checks required for torque",
+    )
+    checks = FULL if arm else CHECKS
+    origin = clock()
+    old = bus.scan()
+    targets = [zero(i, r["q"]) for i, r in enumerate(old)]
+    events.append(
+        {
+            "event": "pre",
+            "axis": "all",
+            "rows": old,
+            "target": targets,
+            "armed_run": arm,
+            "checks": asdict(checks),
+            "settings": SETTINGS,
+            "limits": asdict(STOP),
+        }
+    )
+    start_all(old, targets, checks)
+    previous = None
+
+    def sample(stage):
+        nonlocal previous
+        begin = clock()
+        rows = bus.sync_rows()
+        end = clock()
+        frame = {
+            "event": stage,
+            "t": end - origin,
+            "read_ms": (end - begin) * 1000,
+            "rows": rows,
+        }
+        events.append(frame)
+        validate_all(frame, old, targets, previous, checks)
+        previous = frame
+
+    def send(a, n, values):
+        begin = clock()
+        bus.sync_set(a, n, values)
+        require(
+            (clock() - begin) * 1000 < STOP.max_transaction_ms,
+            ("sync write deadline", a),
+        )
+
+    period = STOP.sample_period_ms / 1000
+    for _ in range(STOP.rest_samples):
+        before = clock()
+        sample("rest")
+        time.sleep(max(0, period - (clock() - before)))
+    if not arm:
+        print("Read only. No writes.", checks.disabled())
+        return
+    try:
+        for a, n, k, v in SETTINGS:
+            send(a, n, [v] * 16)
+            rows = bus.sync_rows()
+            require(
+                len(rows) == 16
+                and all(r["torque"] == r["hw"] == 0 and r[k] == v for r in rows),
+                ("setup readback", k),
+            )
+        previous = None
+        sample("preload")
+        enabled = clock()
+        send(64, 1, [1] * 16)
+        sample("enabled")
+        send(116, 4, targets)
+        begin = clock()
+        while True:
+            before = clock()
+            require(before - enabled < STOP.max_enabled_seconds, "enable deadline")
+            sample("hold")
+            now = clock()
+            require(now - enabled < STOP.max_enabled_seconds, "enable deadline")
+            if now - begin >= STOP.hold_seconds:
+                return
+            time.sleep(max(0, period - (now - before)))
+    finally:
+        protected_shutdown(shutdown_all, bus, old, events)
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--port")
-    p.add_argument("--id", type=int, choices=range(16), default=3)
+    p.add_argument(
+        "--id",
+        type=lambda x: "all" if x == "all" else int(x),
+        choices=[*range(16), "all"],
+        default=3,
+    )
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="read only")
     mode.add_argument("--arm", action="store_true", help="one supervised hold")
@@ -438,7 +679,7 @@ def main():
                 "axis": args.id,
                 "checks": asdict(effective),
                 "disabled": effective.disabled(),
-                "zero_mod_4096": ZERO[args.id],
+                "zero_mod_4096": ZERO if args.id == "all" else ZERO[args.id],
                 "settings": SETTINGS,
                 "limits": asdict(STOP),
             },
@@ -470,6 +711,8 @@ def main():
         raise KeyboardInterrupt
 
     signal.signal(signal.SIGTERM, interrupt)
+    if hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, interrupt)
     bus = Bus(args.port, args.id)
     out = Path(__file__).resolve().parents[1] / "new_logs"
     out.mkdir(exist_ok=True)

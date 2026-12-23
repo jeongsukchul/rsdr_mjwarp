@@ -197,5 +197,145 @@ class Test(unittest.TestCase):
         self.assertEqual(b.r["gc"], 80)
 
 
+class Group(Fake):
+    axis = "all"
+
+    def __init__(self):
+        super().__init__()
+        self.rows = [self.r | {"p": 2000 + i} for i in range(16)]
+        self.rows[13].update(q=4095, goal=4095, traj=4095)
+        self.rows[3].update(q=2046, goal=2046, traj=2046)
+        self.inject = None
+
+    def scan(self):
+        return [r.copy() for r in self.rows]
+
+    def sync_rows(self):
+        self.t += 0.007
+        for r in self.rows:
+            r["tick"] += 1
+        return self.scan()
+
+    def sync_set(self, a, n, values):
+        self.writes.append((a, values))
+        key = next(k for k, pair in z.FIELDS.items() if pair == (a, n))
+        for r, v in zip(self.rows, values, strict=True):
+            r[key] = v
+        if self.inject:
+            self.inject(a, values)
+
+
+class TestGroup(unittest.TestCase):
+    def test_all_hold_and_replay(self):
+        from io import StringIO
+
+        b = Group()
+        events = []
+        with (
+            patch.object(z, "clock", lambda: b.t),
+            patch.object(z.time, "sleep", b.sleep),
+        ):
+            z.run(b, True, events)
+        self.assertEqual([v for a, v in b.writes if a == 64], [[1] * 16, [0] * 16])
+        self.assertEqual(
+            [v for a, v in b.writes if a == 116], [[2048] * 13 + [4096, 2048, 2048]]
+        )
+        self.assertEqual([r["p"] for r in b.rows], list(range(2000, 2016)))
+        self.assertTrue(events[-1]["restored"])
+        z.replay_all(
+            StringIO("".join(z.json.dumps(r) + "\n" for r in events[1:])),
+            events[0],
+            z.FULL,
+        )
+
+    def test_read_only_and_out_of_range(self):
+        b = Group()
+        trial(b, False)
+        for i in range(16):
+            old = b.rows[i]["q"]
+            b.rows[i]["q"] += 10
+            with self.assertRaisesRegex(RuntimeError, "outside start window"):
+                trial(b)
+            b.rows[i]["q"] = old
+        self.assertEqual(b.writes, [])
+
+    def test_partial_enable(self):
+        b = Group()
+
+        def fail(a, v):
+            if a == 64 and v[0]:
+                b.rows[7]["torque"] = 0
+
+        b.inject = fail
+        with self.assertRaisesRegex(RuntimeError, "ID 7"):
+            trial(b)
+        self.assertFalse(any(a == 116 for a, _ in b.writes))
+        self.assertTrue(all(not r["torque"] for r in b.rows))
+
+    def test_fault_after_goal(self):
+        for fault in ["current", "lost", "interrupt", "goal"]:
+            b = Group()
+
+            def fail(a, v, kind=fault, bus=b):
+                if a == 116:
+                    if kind == "current":
+                        bus.rows[8]["cur"] = 70
+                    elif kind == "lost":
+                        raise TimeoutError
+                    elif kind == "interrupt":
+                        raise KeyboardInterrupt
+                    else:
+                        bus.rows[4]["goal"] += 1
+
+            b.inject = fail
+            with self.assertRaises((RuntimeError, TimeoutError, KeyboardInterrupt)):
+                trial(b)
+            self.assertTrue(all(not r["torque"] for r in b.rows))
+            self.assertIn((64, [0] * 16), b.writes)
+
+    def test_partial_off_no_restore(self):
+        b = Group()
+
+        def fail(a, v):
+            if a == 64 and not v[0]:
+                b.rows[15]["torque"] = 1
+
+        b.inject = fail
+        with self.assertRaisesRegex(RuntimeError, "OFF unverified"):
+            trial(b)
+        self.assertEqual(b.writes[-3:], [(64, [0] * 16)] * 3)
+        self.assertTrue(all(r["gc"] == 80 for r in b.rows))
+
+    def test_packet_layout_and_missing_reply(self):
+        from unittest.mock import Mock
+
+        bus = z.Bus.__new__(z.Bus)
+        bus.p = Mock()
+        bus.h = Mock()
+        bus.h.syncWriteTxOnly.return_value = 0
+        positions = list(range(2048, 2064))
+        positions[13] = -4096
+        bus.sync_set(116, 4, positions)
+        args = bus.h.syncWriteTxOnly.call_args.args
+        self.assertEqual(args[-1], 80)
+        payload = bytes(args[-2])
+        for i in range(16):
+            self.assertEqual(payload[5 * i], i)
+            self.assertEqual(
+                int.from_bytes(payload[5 * i + 1 : 5 * i + 5], "little", signed=True),
+                positions[i],
+            )
+        bus.h.syncReadTx.return_value = 0
+        bus.h.readRx.side_effect = lambda p, i, n: (
+            [0] * 68 + list(positions[i].to_bytes(4, "little", signed=True)) + [0] * 11,
+            0,
+            0,
+        )
+        self.assertEqual([r["q"] for r in bus.sync_rows()], positions)
+        bus.h.readRx.side_effect = lambda p, i, n: ([], -3001, 0)
+        with self.assertRaisesRegex(RuntimeError, "sync read"):
+            bus.sync_rows()
+
+
 if __name__ == "__main__":
     unittest.main()
