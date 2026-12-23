@@ -102,7 +102,8 @@ def select(model, bank):
 
 
 def design(start, center, scale, prior_amplitudes=None, alternate=False, return_fraction=0,
-           large=False, phase_seed=None, extended=False, adaptive=None, command_hz=COMMAND_HZ):
+           large=False, phase_seed=None, extended=False, adaptive=None, command_hz=COMMAND_HZ,
+           hold_seconds=2):
     large = large or extended or adaptive is not None
     replay = adaptive is not None and "offsets_ticks" in adaptive
     if replay:
@@ -159,7 +160,7 @@ def design(start, center, scale, prior_amplitudes=None, alternate=False, return_
         spread = np.sin(np.linspace(0, math.pi, travel_frames + 1))
         approach[:, [5, 9]] += spread[:, None] * [-16, 16]
     approach = np.rint(approach).astype(int)
-    dwell = np.repeat(center[None, :], command_hz * 2, axis=0)
+    dwell = np.repeat(center[None, :], command_hz * hold_seconds, axis=0)
     finish = round(return_fraction * travel_frames)
     retreat = approach[finish:][::-1]
     if finish:
@@ -179,6 +180,8 @@ def design(start, center, scale, prior_amplitudes=None, alternate=False, return_
                     motion_seconds=len(commands) / command_hz,
                     return_fraction=return_fraction, last_goal_ticks=retreat[-1].tolist(),
                     phase_seed=seed, waveform="policy_replay" if replay else "multisine",
+                    hold_start_s=20 + len(approach) / command_hz,
+                    hold_seconds=hold_seconds,
                     excitation_start_s=20 + (len(approach) + len(dwell)) / command_hz,
                     excitation_seconds=seconds)
     if replay:
@@ -299,7 +302,8 @@ def run_trial(args, model, model_hash):
             commands, design_info = design(prepared, center, scale, prior, alternate=args.alternate,
                                            return_fraction=args.return_fraction, large=args.large_excitation,
                                            phase_seed=args.phase_seed, extended=args.extended_excitation,
-                                           adaptive=adaptive, command_hz=command_hz)
+                                           adaptive=adaptive, command_hz=command_hz,
+                                           hold_seconds=args.hold_seconds)
             nominal = screen_motion(model, prepared, commands, zero, scale, command_hz=command_hz)
             fitted_profile = screen_motion(model, prepared, commands, zero, scale, profile_rate,
                                            command_hz=command_hz)
@@ -341,6 +345,8 @@ def main():
                         help="Swap adjacent frequencies and change phases for a held-out input")
     parser.add_argument("--return-fraction", type=float, default=0,
                         help="End partway along the approach, measured from the prepared pose")
+    parser.add_argument("--hold-seconds", type=int, choices=(2, 10), default=2,
+                        help="Hold the screened task pose under PD before starting SysID excitation")
     parser.add_argument("--recover-thumb", action="store_true",
                         help="Use the screened staged recovery for a relaxed CMC and rotated thumb")
     parser.add_argument("--id14-inward-deg", type=float, default=12,
