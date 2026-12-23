@@ -19,17 +19,19 @@ SLEW_STEPS = 8
 SEED = 17
 
 
-def excitation(amplitude=AMPLITUDE, amplitudes=None):
+def excitation(amplitude=AMPLITUDE, amplitudes=None, steps=STEPS, epoch_steps=EPOCH_STEPS):
     """Independent bounded piecewise-ramped offsets in integer encoder ticks."""
     amplitudes = [amplitude] * AXES if amplitudes is None else list(amplitudes)
-    z.require(len(amplitudes) == AXES and all(type(x) is int and 1 <= x <= 8
-              for x in amplitudes), "expected 16 amplitudes from 1 to 8 ticks")
+    z.require(len(amplitudes) == AXES and all(type(x) is int and 1 <= x <= 20
+              for x in amplitudes), "expected 16 amplitudes from 1 to 20 ticks")
+    z.require(steps > 0 and epoch_steps > 0 and steps % epoch_steps == 0,
+              "duration must contain complete epochs")
     rng = random.Random(SEED)
     offsets = [0] * AXES
     target = [0] * AXES
     plan = []
-    for step in range(STEPS):
-        if step % EPOCH_STEPS == 0:
+    for step in range(steps):
+        if step % epoch_steps == 0:
             target = [rng.choice((-a, a)) for a in amplitudes]
         if step % SLEW_STEPS == 0:
             offsets = [q + max(-1, min(1, r - q)) for q, r in zip(offsets, target)]
@@ -37,16 +39,20 @@ def excitation(amplitude=AMPLITUDE, amplitudes=None):
     return plan
 
 
-def run(bus, events, amplitude=AMPLITUDE, amplitudes=None):
+def run(bus, events, amplitude=AMPLITUDE, amplitudes=None, steps=STEPS,
+        epoch_steps=EPOCH_STEPS):
     z.require(not (z.CHECKS.disabled() or z.FULL.disabled()), "all checks required")
     amplitudes = [amplitude] * AXES if amplitudes is None else list(amplitudes)
-    plan = excitation(amplitude, amplitudes)
+    plan = excitation(amplitude, amplitudes, steps, epoch_steps)
+    max_enabled_seconds = steps / HZ + 0.25
+    effective_limits = asdict(z.STOP) | {"hold_seconds": steps / HZ,
+                                         "max_enabled_seconds": max_enabled_seconds}
     old = bus.scan()
     origin = z.clock()
     events.append({"event": "pre", "rows": old, "settings": z.SETTINGS,
-                   "limits": asdict(z.STOP), "seed": SEED, "hz": HZ,
+                   "limits": effective_limits, "seed": SEED, "hz": HZ, "steps": steps,
                    "amplitude": amplitude, "amplitudes_ticks": amplitudes,
-                   "epoch_steps": EPOCH_STEPS,
+                   "epoch_steps": epoch_steps,
                    "slew_steps": SLEW_STEPS})
     previous = None
 
@@ -94,14 +100,14 @@ def run(bus, events, amplitude=AMPLITUDE, amplitudes=None):
         last_targets = goals
         for step, offsets in enumerate(plan):
             time.sleep(max(0, begin + step / HZ - z.clock()))
-            z.require(z.clock() - enabled < z.STOP.max_enabled_seconds, "enable deadline")
+            z.require(z.clock() - enabled < max_enabled_seconds, "enable deadline")
             targets = [c + d for c, d in zip(center, offsets)]
             if targets != last_targets:
                 send(116, 4, targets)
             sample("hold", targets)
             events[-1]["step"] = step
             last_targets = targets
-            z.require(z.clock() - enabled < z.STOP.max_enabled_seconds, "enable deadline")
+            z.require(z.clock() - enabled < max_enabled_seconds, "enable deadline")
     finally:
         z.protected_shutdown(z.shutdown_all, bus, old, events)
 
@@ -110,17 +116,26 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port")
     parser.add_argument("--arm", action="store_true")
-    parser.add_argument("--amplitude", type=int, choices=(2, 4), default=AMPLITUDE)
-    parser.add_argument("--axis-amplitudes", help="16 comma-separated values, each 1..8 ticks")
+    parser.add_argument("--amplitude", type=int, choices=(2, 4, 20), default=AMPLITUDE)
+    parser.add_argument("--axis-amplitudes", help="16 comma-separated values, each 1..20 ticks")
+    parser.add_argument("--duration-seconds", type=int, choices=(10, 144), default=10)
+    parser.add_argument("--epoch-seconds", type=float, choices=(0.5, 6.0), default=0.5)
     args = parser.parse_args()
     try:
         amplitudes = ([int(v) for v in args.axis_amplitudes.split(",")]
                       if args.axis_amplitudes else [args.amplitude] * AXES)
-        excitation(args.amplitude, amplitudes)
+        steps = args.duration_seconds * HZ
+        epoch_steps = round(args.epoch_seconds * HZ)
+        excitation(args.amplitude, amplitudes, steps, epoch_steps)
+        z.require(max(amplitudes) < 20 or (args.duration_seconds == 144 and args.epoch_seconds == 6),
+                  "20-tick excitation requires 144 seconds and 6-second epochs")
     except (ValueError, RuntimeError) as exc:
         parser.error(str(exc))
-    print(json.dumps({"axes": AXES, "hz": HZ, "steps": STEPS, "amplitudes_ticks": amplitudes,
-                      "seed": SEED, "limits": asdict(z.STOP), "settings": z.SETTINGS}))
+    limits = asdict(z.STOP) | {"hold_seconds": args.duration_seconds,
+                               "max_enabled_seconds": args.duration_seconds + 0.25}
+    print(json.dumps({"axes": AXES, "hz": HZ, "steps": steps, "epoch_seconds": args.epoch_seconds,
+                      "amplitudes_ticks": amplitudes, "seed": SEED,
+                      "limits": limits, "settings": z.SETTINGS}))
     if not args.arm:
         print("Preview only; no device access.")
         return 0
@@ -142,7 +157,7 @@ def main():
     with path.open("x") as log:
         try:
             bus.open()
-            run(bus, events, args.amplitude, amplitudes)
+            run(bus, events, args.amplitude, amplitudes, steps, epoch_steps)
             events.append({"event": "complete"})
         except (Exception, KeyboardInterrupt) as exc:
             z.report_failure(events, exc)

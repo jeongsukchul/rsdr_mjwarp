@@ -30,6 +30,32 @@ class MultiSysIDTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "16 amplitudes"):
             m.excitation(4, [4] * 15)
 
+    def test_long_plan_reaches_and_holds_each_target(self):
+        plan = m.excitation(20, [20] * 16, 144 * 80, 6 * 80)
+        self.assertEqual(len(plan), 144 * 80)
+        for start in range(0, len(plan), 6 * 80):
+            dwell = plan[start + 4 * 80:start + 6 * 80]
+            self.assertTrue(all(row == dwell[0] for row in dwell))
+        for axis in range(16):
+            self.assertEqual(min(row[axis] for row in plan), -20)
+            self.assertEqual(max(row[axis] for row in plan), 20)
+
+    def test_long_run_completes_and_restores(self):
+        bus, events = Group(), []
+        with patch.object(z, "clock", lambda: bus.t), patch.object(z.time, "sleep", bus.sleep):
+            m.run(bus, events, 20, [20] * 16, 144 * 80, 6 * 80)
+        self.assertEqual(len([e for e in events if e["event"] == "hold"]), 144 * 80)
+        self.assertTrue(events[-1]["restored"])
+        self.assertTrue(all(not row["torque"] for row in bus.rows))
+        self.assertEqual(events[0]["limits"]["max_enabled_seconds"], 144.25)
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from analyze_multi_sysid import analyze
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "long.jsonl"
+            events.append({"event": "complete"})
+            path.write_text("".join(json.dumps(e) + "\n" for e in events))
+            self.assertEqual(analyze(path)["samples"], 144 * 80)
+
     def trial(self, bus, events, amplitude=2):
         with patch.object(z, "clock", lambda: bus.t), patch.object(z.time, "sleep", bus.sleep):
             m.run(bus, events, amplitude)

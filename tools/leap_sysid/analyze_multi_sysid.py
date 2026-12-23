@@ -13,15 +13,16 @@ def analyze(path):
     design = next(e for e in events if e["event"] == "design")
     samples = [e for e in events if e["event"] == "hold"]
     post = next(e for e in events if e["event"] == "post")
+    steps = pre.get("steps", 800)
     if (events[-1]["event"] != "complete" or not post.get("restored")
-            or len(samples) != len(design["offsets"]) or len(samples) != 800):
+            or len(samples) != len(design["offsets"]) or len(samples) != steps):
         raise ValueError("Incomplete run or settings not restored")
     center = np.asarray(design["center"], dtype=float)
     cmd = np.asarray([s["target"] for s in samples], dtype=float)
     q = np.asarray([[r["q"] for r in s["rows"]] for s in samples], dtype=float)
     traj = np.asarray([[r["traj"] for r in s["rows"]] for s in samples], dtype=float)
     cur = np.asarray([[r["cur"] for r in s["rows"]] for s in samples], dtype=float)
-    if (cmd.shape != (800, 16) or q.shape != (800, 16)
+    if (cmd.shape != (steps, 16) or q.shape != (steps, 16)
             or not np.array_equal(cmd-center, np.asarray(design["offsets"]))
             or any(s.get("step") != i for i, s in enumerate(samples))
             or any(r["goal"] != s["target"][i] for s in samples
