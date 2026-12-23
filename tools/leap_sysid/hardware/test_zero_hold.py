@@ -64,6 +64,72 @@ def trial(b, arm=True):
 
 
 class Test(unittest.TestCase):
+    def test_switches(self):
+        cases = {
+            "start_error": {"q": 2051, "traj": 2051, "goal": 2051},
+            "rest_drift": {"q": 2050},
+            "rest_trajectory": {"traj": 2049},
+            "rest_current": {"cur": 5},
+            "rest_velocity": {"v": 3},
+            "current": {"cur": 70},
+            "velocity": {"v": 9},
+            "temperature": {"temp": 38},
+            "voltage_min": {"voltage": 47},
+            "voltage_max": {"voltage": 56},
+            "tracking_error": {"q": 2055, "traj": 2050},
+            "travel": {"q": 2054, "traj": 2054, "goal": 2045},
+            "profile_error": {"q": 2046, "traj": 2053},
+            "profile_travel": {"q": 2050, "traj": 2055},
+        }
+        for name, changes in cases.items():
+            with self.subTest(name=name):
+                r = Fake().r | changes
+                opts = z.Checks(**{name: False})
+                self.assertEqual(opts.disabled(), [name])
+                is_rest = name.startswith(("start", "rest"))
+
+                def check(row, rest, switches):
+                    if rest:
+                        z.check_rest(row, row["goal"], 2048, switches)
+                    else:
+                        z.guard(row, row["goal"], 2048, False, row["goal"], switches)
+
+                with self.assertRaises(RuntimeError):
+                    check(r, is_rest, z.FULL)
+                check(r, is_rest, opts)
+        for name, values in [
+            ("read_deadline", (12, 0.01, 2)),
+            ("sample_gap", (1, 0.04, 2)),
+            ("stale_tick", (1, 0.01, 1)),
+        ]:
+            with self.assertRaises(RuntimeError):
+                z.timing(z.FULL, *values, (0, 1))
+            z.timing(z.Checks(**{name: False}), *values, (0, 1))
+        with self.assertRaises(TypeError):
+            z.Checks(current="False")
+
+    def test_diagnostics_never_arm(self):
+        b = Fake(2051)
+        with patch.object(z, "CHECKS", z.Checks(start_error=False)):
+            trial(b, False)
+            with self.assertRaisesRegex(RuntimeError, "all checks"):
+                trial(b, True)
+        self.assertFalse(b.writes)
+
+    def test_replay(self):
+        from io import StringIO
+        from unittest.mock import Mock
+
+        b = Fake()
+        pre = {"event": "pre", "rows": b.scan(), "axis": 3, "target": 2048}
+        sample = b.r | {"torque": 1, "event": "hold", "t": 1, "read_ms": 1, "cur": 70}
+        data = "".join(z.json.dumps(r) + "\n" for r in [pre, sample])
+        log = Mock()
+        log.open.side_effect = [StringIO(data), StringIO(data)]
+        with self.assertRaisesRegex(RuntimeError, "current"):
+            z.replay(log, z.FULL)
+        z.replay(log, z.Checks(current=False))
+
     def test_no_write(self):
         b = Fake()
         trial(b, False)
