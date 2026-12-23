@@ -41,6 +41,25 @@ class MultiSysIDTest(unittest.TestCase):
             self.assertEqual(min(row[axis] for row in plan), -20)
             self.assertEqual(max(row[axis] for row in plan), 20)
 
+    def test_50_tick_plan_reaches_and_holds_each_target(self):
+        plan = m.excitation(50, [50] * 16, 288 * 80, 12 * 80)
+        self.assertEqual(len(plan), 288 * 80)
+        for start in range(0, len(plan), 12 * 80):
+            dwell = plan[start + 10 * 80:start + 12 * 80]
+            self.assertTrue(all(row == dwell[0] for row in dwell))
+        for axis in range(16):
+            self.assertEqual(min(row[axis] for row in plan), -50)
+            self.assertEqual(max(row[axis] for row in plan), 50)
+
+    def test_50_tick_run_completes_and_restores(self):
+        bus, events = Group(), []
+        with patch.object(z, "clock", lambda: bus.t), patch.object(z.time, "sleep", bus.sleep):
+            m.run(bus, events, 50, [50] * 16, 288 * 80, 12 * 80)
+        self.assertEqual(len([e for e in events if e["event"] == "hold"]), 288 * 80)
+        self.assertEqual(events[0]["limits"]["max_enabled_seconds"], 288.25)
+        self.assertTrue(events[-1]["restored"])
+        self.assertTrue(all(not row["torque"] for row in bus.rows))
+
     def test_long_run_completes_and_restores(self):
         bus, events = Group(), []
         with patch.object(z, "clock", lambda: bus.t), patch.object(z.time, "sleep", bus.sleep):

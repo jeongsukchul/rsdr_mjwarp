@@ -23,8 +23,8 @@ SEED = 17
 def excitation(amplitude=AMPLITUDE, amplitudes=None, steps=STEPS, epoch_steps=EPOCH_STEPS):
     """Independent bounded piecewise-ramped offsets in integer encoder ticks."""
     amplitudes = [amplitude] * AXES if amplitudes is None else list(amplitudes)
-    z.require(len(amplitudes) == AXES and all(type(x) is int and 1 <= x <= 20
-              for x in amplitudes), "expected 16 amplitudes from 1 to 20 ticks")
+    z.require(len(amplitudes) == AXES and all(type(x) is int and 1 <= x <= 50
+              for x in amplitudes), "expected 16 amplitudes from 1 to 50 ticks")
     z.require(steps > 0 and epoch_steps > 0 and steps % epoch_steps == 0,
               "duration must contain complete epochs")
     rng = random.Random(SEED)
@@ -123,10 +123,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port")
     parser.add_argument("--arm", action="store_true")
-    parser.add_argument("--amplitude", type=int, choices=(2, 4, 20), default=AMPLITUDE)
-    parser.add_argument("--axis-amplitudes", help="16 comma-separated values, each 1..20 ticks")
-    parser.add_argument("--duration-seconds", type=int, choices=(10, 144), default=10)
-    parser.add_argument("--epoch-seconds", type=float, choices=(0.5, 6.0), default=0.5)
+    parser.add_argument("--amplitude", type=int, choices=(2, 4, 20, 50), default=AMPLITUDE)
+    parser.add_argument("--axis-amplitudes", help="16 comma-separated values, each 1..50 ticks")
+    parser.add_argument("--duration-seconds", type=int, choices=(10, 144, 288), default=10)
+    parser.add_argument("--epoch-seconds", type=float, choices=(0.5, 6.0, 12.0), default=0.5)
     args = parser.parse_args()
     try:
         amplitudes = ([int(v) for v in args.axis_amplitudes.split(",")]
@@ -134,8 +134,12 @@ def main():
         steps = args.duration_seconds * HZ
         epoch_steps = round(args.epoch_seconds * HZ)
         excitation(args.amplitude, amplitudes, steps, epoch_steps)
-        z.require(max(amplitudes) < 20 or (args.duration_seconds == 144 and args.epoch_seconds == 6),
-                  "20-tick excitation requires 144 seconds and 6-second epochs")
+        if max(amplitudes) > 20:
+            z.require(args.duration_seconds == 288 and args.epoch_seconds == 12,
+                      "excitation above 20 ticks requires 288 seconds and 12-second epochs")
+        elif max(amplitudes) == 20:
+            z.require(args.duration_seconds == 144 and args.epoch_seconds == 6,
+                      "20-tick excitation requires 144 seconds and 6-second epochs")
     except (ValueError, RuntimeError) as exc:
         parser.error(str(exc))
     limits = asdict(z.STOP) | {"hold_seconds": args.duration_seconds,
