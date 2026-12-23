@@ -204,8 +204,8 @@ def main():
         return 0
     z.require(args.port, "port required")
     if args.arm:
-        print("Velocity stop raw", z.STOP.velocity_raw, flush=True)
-        z.require(input("Clear hand, power cutoff ready. Type COVERAGE-ALL: ") == "COVERAGE-ALL", "cancel")
+        raise RuntimeError("Legacy coverage motion overlaps nominal hand geometry; "
+                           "use a collision-screened trajectory and validate the real mapping first")
     if args.check:
         bus = z.Bus(args.port, "all")
         try:

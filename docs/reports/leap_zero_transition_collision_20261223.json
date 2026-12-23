@@ -1,0 +1,74 @@
+{
+  "snapshot_sha256": "3cdaeff611f01c83db10de86b33ed84b0bac01f423de23767214262bd726efdd",
+  "snapshot_timestamp_unix": 1798031704.2382846,
+  "q_ticks": [
+    1839,
+    1766,
+    1946,
+    2884,
+    1822,
+    1940,
+    1875,
+    2189,
+    1847,
+    2129,
+    1738,
+    2887,
+    1768,
+    4861,
+    2275,
+    1543
+  ],
+  "nominal_zero_ticks": [
+    2048,
+    2048,
+    2048,
+    2048,
+    2048,
+    2048,
+    2048,
+    2048,
+    2048,
+    2048,
+    2048,
+    2048,
+    2048,
+    4096,
+    2048,
+    2048
+  ],
+  "sampled_poses": 130,
+  "clearance_m": 0.005,
+  "first_pose": {
+    "fraction": 0.0,
+    "distance_m": 0.002822935377774473,
+    "geoms": [
+      "th_px_collision_1",
+      "palm_collision_10"
+    ]
+  },
+  "last_pose": {
+    "fraction": 1.0,
+    "distance_m": 0.011399873999861405,
+    "geoms": [
+      "if_bs_collision_1",
+      "mf_bs_collision_1"
+    ]
+  },
+  "minimum": {
+    "fraction": 0.0,
+    "distance_m": 0.002822935377774473,
+    "geoms": [
+      "th_px_collision_1",
+      "palm_collision_10"
+    ]
+  },
+  "overlap_poses": 0,
+  "under_clearance_poses": 41,
+  "model_limit_violating_poses": 25,
+  "limitations": [
+    "Static line interpolation, not physical actuation or dynamics",
+    "Unverified coordinate mapping, geometry, and snapshot drift",
+    "Model clearance is not proof of physical clearance"
+  ]
+}

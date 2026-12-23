@@ -1,0 +1,75 @@
+{
+  "snapshot_sha256": "91a881c9870bd45fc2d2312f8defe094cfeb676ea1b9c292468b3bda1567564b",
+  "model_source_sha256": "c845bc33d8d63a02192cd1144ba2589478035898835f4cc6e141eab7133eb988",
+  "snapshot_timestamp_unix": 1798032597.1343422,
+  "q_ticks": [
+    1839,
+    1835,
+    1983,
+    2166,
+    1822,
+    2004,
+    1875,
+    2189,
+    1847,
+    1989,
+    1899,
+    1980,
+    1756,
+    5131,
+    2380,
+    2200
+  ],
+  "nominal_zero_ticks": [
+    2048,
+    2048,
+    2048,
+    2048,
+    2048,
+    2048,
+    2048,
+    2048,
+    2048,
+    2048,
+    2048,
+    2048,
+    2048,
+    4096,
+    2048,
+    2048
+  ],
+  "sampled_poses": 160,
+  "clearance_m": 0.005,
+  "first_pose": {
+    "fraction": 0.0,
+    "distance_m": 0.005307303401225201,
+    "geoms": [
+      "th_px_collision_1",
+      "palm_collision_10"
+    ]
+  },
+  "last_pose": {
+    "fraction": 1.0,
+    "distance_m": 0.011399873999861405,
+    "geoms": [
+      "if_bs_collision_1",
+      "mf_bs_collision_1"
+    ]
+  },
+  "minimum": {
+    "fraction": 0.16981132075471697,
+    "distance_m": 0.005229814098884735,
+    "geoms": [
+      "th_px_collision_1",
+      "palm_collision_10"
+    ]
+  },
+  "overlap_poses": 0,
+  "under_clearance_poses": 0,
+  "model_limit_violating_poses": 36,
+  "limitations": [
+    "Static line interpolation, not physical actuation or dynamics",
+    "Unverified coordinate mapping, geometry, and snapshot drift",
+    "Model clearance is not proof of physical clearance"
+  ]
+}

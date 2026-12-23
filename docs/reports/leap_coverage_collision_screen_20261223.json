@@ -1,0 +1,453 @@
+{
+  "log": "leap_coverage_1798030679882890691.jsonl",
+  "log_sha256": "d12c87f5de02970fc8e6d98424fc040c70cfab6a9f1501e99b130145febdb9a3",
+  "model_source_sha256": "c845bc33d8d63a02192cd1144ba2589478035898835f4cc6e141eab7133eb988",
+  "conversion": "nominal model_joint_limits.json motor order and design center; no sign calibration",
+  "recorded_hold_frames": 4909,
+  "max_joint_interpolation_step_rad": 0.02,
+  "clearance_m": 0.005,
+  "geometry_pairs": 288,
+  "disabled_geometry_included": [
+    "th_bs_collision_1"
+  ],
+  "measured": {
+    "evaluated_poses": 4911,
+    "poses_with_overlap": 2965,
+    "poses_under_clearance": 3120,
+    "first_overlap": {
+      "time_s": 106.98513774760067,
+      "geoms": [
+        "if_tip",
+        "th_bs_collision_1"
+      ],
+      "distance_m": -7.819422017793913e-05,
+      "category": "cross_finger"
+    },
+    "minimum_distance_m": -0.025792982323484405,
+    "closest_pairs": [
+      {
+        "geoms": [
+          "rf_tip",
+          "th_tip"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.025792982323484405,
+        "time_s": 277.3851209403947,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "if_px_collision",
+          "th_tip"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.022466386408373767,
+        "time_s": 502.9852139307186,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "mf_px_collision",
+          "th_tip"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.01797291280031115,
+        "time_s": 327.98556845169514,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "mf_md_collision_1",
+          "th_tip"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.017957704443022266,
+        "time_s": 312.58545801695436,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "mf_md_collision_5",
+          "rf_tip"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.015308159772532637,
+        "time_s": 303.68500666413456,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "mf_md_collision_5",
+          "rf_ds_collision_1"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.01450346675197555,
+        "time_s": 300.78498945664614,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "mf_md_collision_5",
+          "th_tip"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.012823776515758008,
+        "time_s": 305.98491399921477,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "mf_tip",
+          "th_ds_collision_1"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.011810201852730639,
+        "time_s": 284.4849438043311,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "mf_tip",
+          "th_tip"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.010774443329751804,
+        "time_s": 292.88532372843474,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "mf_ds_collision_1",
+          "th_tip"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.010730755174215387,
+        "time_s": 299.3851151857525,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "if_px_collision",
+          "th_ds_collision_1"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.009993644975073025,
+        "time_s": 503.8851137692109,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "if_md_collision_1",
+          "th_tip"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.008779097750602484,
+        "time_s": 511.3097227020189,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "if_tip",
+          "th_bs_collision_1"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.008681491099593966,
+        "time_s": 149.0852697957307,
+        "disabled_in_mjcf": true
+      },
+      {
+        "geoms": [
+          "mf_md_collision_5",
+          "rf_md_collision_5"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.007386805765540664,
+        "time_s": 291.3853972796351,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "if_md_collision_5",
+          "th_tip"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.006295443986518002,
+        "time_s": 511.3097227020189,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "mf_px_collision",
+          "th_ds_collision_1"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.0056403958669258404,
+        "time_s": 340.3851410523057,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "mf_ds_collision_1",
+          "rf_tip"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.005579395168698543,
+        "time_s": 293.48518491815776,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "th_px_collision_1",
+          "palm_collision_7"
+        ],
+        "category": "finger_palm",
+        "minimum_distance_m": -0.004646084431690675,
+        "time_s": 503.1852232757956,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "th_ds_collision_1",
+          "palm_collision_7"
+        ],
+        "category": "finger_palm",
+        "minimum_distance_m": -0.004565426963285805,
+        "time_s": 436.6852110438049,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "if_tip",
+          "th_px_collision_1"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.004463753619018273,
+        "time_s": 151.4851178880781,
+        "disabled_in_mjcf": false
+      }
+    ]
+  },
+  "sent_targets": {
+    "evaluated_poses": 4909,
+    "poses_with_overlap": 3019,
+    "poses_under_clearance": 3570,
+    "first_overlap": {
+      "time_s": 100.88529932592064,
+      "geoms": [
+        "if_tip",
+        "th_px_collision_1"
+      ],
+      "distance_m": -1.0445542251241368e-05,
+      "category": "cross_finger"
+    },
+    "minimum_distance_m": -0.025884690115975904,
+    "closest_pairs": [
+      {
+        "geoms": [
+          "rf_tip",
+          "th_tip"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.025884690115975904,
+        "time_s": 277.1851723352447,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "if_px_collision",
+          "th_tip"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.022248076481687473,
+        "time_s": 502.6852377979085,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "mf_md_collision_1",
+          "th_tip"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.018456465363694666,
+        "time_s": 312.8852192843333,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "mf_px_collision",
+          "th_tip"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.017396339535008697,
+        "time_s": 327.98556845169514,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "mf_md_collision_5",
+          "rf_tip"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.015709971465331204,
+        "time_s": 301.9849881557748,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "mf_md_collision_5",
+          "rf_ds_collision_1"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.014469598060683557,
+        "time_s": 300.78498945664614,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "mf_md_collision_5",
+          "th_tip"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.013832658462260691,
+        "time_s": 304.6847177641466,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "mf_tip",
+          "th_ds_collision_1"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.013555130587356511,
+        "time_s": 283.6849638260901,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "mf_ds_collision_1",
+          "th_tip"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.01202146290433083,
+        "time_s": 298.18502227123827,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "mf_tip",
+          "th_tip"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.011948056757709427,
+        "time_s": 293.08531101886183,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "if_px_collision",
+          "th_ds_collision_1"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.009968035433042588,
+        "time_s": 501.5852908194065,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "if_tip",
+          "th_bs_collision_1"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.00987621367683449,
+        "time_s": 148.78517923969775,
+        "disabled_in_mjcf": true
+      },
+      {
+        "geoms": [
+          "if_md_collision_1",
+          "th_tip"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.009816453380445372,
+        "time_s": 511.28496740944684,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "if_md_collision_5",
+          "th_tip"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.007977331162578665,
+        "time_s": 511.28496740944684,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "th_px_collision_1",
+          "palm_collision_7"
+        ],
+        "category": "finger_palm",
+        "minimum_distance_m": -0.007515720156161277,
+        "time_s": 435.58541803527623,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "mf_md_collision_5",
+          "rf_md_collision_5"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.0069009414840199524,
+        "time_s": 291.88537191133946,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "th_ds_collision_1",
+          "palm_collision_7"
+        ],
+        "category": "finger_palm",
+        "minimum_distance_m": -0.006384896664078787,
+        "time_s": 435.58541803527623,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "if_tip",
+          "palm_collision_7"
+        ],
+        "category": "finger_palm",
+        "minimum_distance_m": -0.006210003666319534,
+        "time_s": 124.3852798435837,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "mf_px_collision",
+          "th_ds_collision_1"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.006189982144270911,
+        "time_s": 340.8851800514385,
+        "disabled_in_mjcf": false
+      },
+      {
+        "geoms": [
+          "if_tip",
+          "th_px_collision_1"
+        ],
+        "category": "cross_finger",
+        "minimum_distance_m": -0.00527655855049025,
+        "time_s": 150.58518123999238,
+        "disabled_in_mjcf": false
+      }
+    ]
+  },
+  "limitations": [
+    "Kinematic primitive geometry, not dynamic replay or hardware certification",
+    "10Hz recorded frames and linear interpolation may miss intermediate motion",
+    "Motor-to-model direction, offsets and physical geometry are not fully validated",
+    "Palm checks exclude attached proximal links; external objects are absent"
+  ]
+}

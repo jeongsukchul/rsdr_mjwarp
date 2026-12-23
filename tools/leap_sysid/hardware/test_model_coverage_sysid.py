@@ -18,6 +18,13 @@ from test_model_limits import outside_group
 
 
 class CoverageSysIDTest(unittest.TestCase):
+    def test_legacy_hardware_arm_is_blocked_before_opening_port(self):
+        with (patch.object(sys, "argv", ["model_coverage_sysid.py", "--arm", "--port", "/fake"]),
+              patch.object(z, "Bus") as bus):
+            with self.assertRaisesRegex(RuntimeError, "Legacy coverage motion overlaps"):
+                c.main()
+        bus.assert_not_called()
+
     def test_velocity_override_still_stops_above_threshold(self):
         row = Group().rows[0] | {"torque": 1, "v": -14}
         with patch.object(z, "STOP", replace(z.STOP, velocity_raw=20)):

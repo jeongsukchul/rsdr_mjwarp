@@ -99,6 +99,24 @@ python tools/leap_sysid/analyze_multi_sysid.py path/to/multi_sysid.jsonl --out /
 
 `hardware/model_coverage_plan.py`는 각 모델 관절 범위에서 하한·상한 양쪽 25%를 뺀 중앙 50%와 24개 입력 구간을 계산한다. 4096틱/회전, ID 13의 현재 회전수, `model_joint_limits.json`의 명목 영점을 사용한다. 물리 영점·방향 및 실제 가동 범위가 이 명목 변환과 일치하는지 별도로 확인해야 한다. 모델 관절 한계는 실기 기계 한계나 손가락 간 충돌 범위를 보증하지 않는다.
 
-`hardware/model_coverage_sysid.py --check --port /dev/ttyUSB0`는 장치를 읽기만 하며 구간과 시작 위치의 모델 범위 이탈을 출력한다. `--arm`은 20초 영점 복귀 후 토크를 끄지 않고 각 중앙 구간을 왕복한다. 초기 위치가 이미 모델 범위 밖인 축은 영점 복귀 단계에서만 시작 위치 바깥쪽 2틱까지 허용하고, 범위에 들어온 위치·궤적이 재이탈하거나 중앙 구간 시험 중 명령·측정 위치·내부 궤적이 모델 범위 밖이면 전체 OFF를 시도한다. 이 검사는 80Hz의 이산 표본이므로 표본 사이 이동이나 토크 OFF 후 자세를 보장하지 않는다.
+`hardware/model_coverage_sysid.py --check --port /dev/ttyUSB0`는 장치를 읽기만 하며 구간과 시작 위치의 모델 범위 이탈을 출력한다. 기존 `--arm` 구현은 20초 영점 복귀 후 토크를 끄지 않고 각 중앙 구간을 왕복하도록 되어 있으나, 아래 이유로 현재 차단되어 있다. 초기 위치가 이미 모델 범위 밖인 축은 영점 복귀 단계에서만 시작 위치 바깥쪽 2틱까지 허용하고, 범위에 들어온 위치·궤적이 재이탈하거나 중앙 구간 시험 중 명령·측정 위치·내부 궤적이 모델 범위 밖이면 전체 OFF를 시도하는 방식이었다. 이 검사는 80Hz의 이산 표본이므로 표본 사이 이동이나 토크 OFF 후 자세를 보장하지 않는다.
 
 중앙 구간 시험은 24구간 × 120초, 총 48분이다. 수집기는 동일한 전류 상한·중단 기준 raw 500과 기존 속도·온도·전압·통신 기준을 사용한다. 감시는 80Hz, 기록은 10Hz다. 데이터 분석기는 기록 주기를 기준으로 0.1초·0.5초 예측을 평가하고, 전체 범위 대비 실제 위치가 중앙 구간과 겹친 범위를 출력한다. 사용자 확인 전에는 실기 가동하지 않는다.
+
+**실기 `--arm` 보류:** 위의 기존 50% 동시 궤적은 기록을 명목 MuJoCo 모델로 재생했을 때 손가락 형상 겹침이 확인됐다. 이에 해당 `--arm`은 포트를 열기 전에 오류로 종료한다. `--check`와 기존 로그 분석은 계속 이용할 수 있다. 새 후보를 실기 수집기에 연결하기 전에는 실제 관절 방향·영점 및 충돌 형상 대조가 필요하다.
+
+### 오프라인 충돌 검사와 후보 생성
+
+아래 명령은 MuJoCo만 사용하며 모터에 연결하거나 명령을 보내지 않는다. 원본 LEAP MJCF와 메시가 없는 시스템에서는 4.0.1로 컴파일하고 SHA-256 메타데이터가 함께 있는 `results/leap_hand_collision_20261223.mjb`를 `--model`로 지정한다. 이 바이너리와 실제 수집 로그는 git에 들어가지 않는다.
+
+```bash
+.venv/bin/python tools/leap_sysid/sim/inspect_collisions.py \
+  tools/leap_sysid/new_logs/model_coverage_EXAMPLE.jsonl \
+  --model tools/leap_sysid/results/leap_hand_collision_20261223.mjb \
+  --out /tmp/leap_collision_report.json
+.venv/bin/python tools/leap_sysid/sim/plan_collision_screen.py \
+  --model tools/leap_sysid/results/leap_hand_collision_20261223.mjb \
+  --out /tmp/leap_candidate_plan.json
+```
+
+검사기는 기본 MJCF에서 빠진 엄지의 충돌 형상도 포함해 손가락 간 및 일부 손가락–손바닥 형상 거리를 직접 계산한다. 후보 생성기는 16축에 서로 다른 주파수를 주고 범위와 주파수를 각각 확대하며, 형상 간 5mm 여유·모델 관절 범위·전송 목표 랭크·지정 속도 한도를 검사한다. `passes`는 어디까지나 **명목 시뮬레이션의 유한 표본 검사** 통과다. 실물 형상, 정확한 좌표 변환, 실제 동역학, 외부 물체 및 샘플 사이 충돌은 보증하지 않는다. 후보 생성 및 검사는 실기 수집기를 구동하지 않는다.
