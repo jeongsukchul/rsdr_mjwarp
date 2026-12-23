@@ -39,7 +39,11 @@ class Fake:
 
     def sample(self, i):
         self.r["tick"] += 1
-        if self.fault and any(a == 116 for a, _ in self.writes) and self.r["torque"]:
+        if (
+            self.fault
+            and sum(a == 116 for a, _ in self.writes) >= 2
+            and self.r["torque"]
+        ):
             self.fault(self)
         return dict(self.r)
 
@@ -68,7 +72,6 @@ class Test(unittest.TestCase):
         cases = {
             "start_error": {"q": 2051, "traj": 2051, "goal": 2051},
             "rest_drift": {"q": 2050},
-            "rest_trajectory": {"traj": 2049},
             "rest_current": {"cur": 5},
             "rest_velocity": {"v": 3},
             "current": {"cur": 70},
@@ -92,7 +95,14 @@ class Test(unittest.TestCase):
                     if rest:
                         z.check_rest(row, row["goal"], 2048, switches)
                     else:
-                        z.guard(row, row["goal"], 2048, False, row["goal"], switches)
+                        z.guard(
+                            row | {"torque": 1},
+                            row["goal"],
+                            2048,
+                            True,
+                            row["goal"],
+                            switches,
+                        )
 
                 with self.assertRaises(RuntimeError):
                     check(r, is_rest, z.FULL)
@@ -145,7 +155,7 @@ class Test(unittest.TestCase):
             b = Fake(q)
             b.axis = axis
             trial(b)
-            self.assertEqual([v for a, v in b.writes if a == 116], [target])
+            self.assertEqual([v for a, v in b.writes if a == 116], [q, target])
             self.assertEqual(b.r["torque"], 0)
             self.assertEqual(b.r["p"], 2100)
             self.assertEqual(b.r["gc"], 2352)
@@ -238,7 +248,8 @@ class TestGroup(unittest.TestCase):
             z.run(b, True, events)
         self.assertEqual([v for a, v in b.writes if a == 64], [[1] * 16, [0] * 16])
         self.assertEqual(
-            [v for a, v in b.writes if a == 116], [[2048] * 13 + [4096, 2048, 2048]]
+            [v for a, v in b.writes if a == 116],
+            [[r["q"] for r in events[0]["rows"]], [2048] * 13 + [4096, 2048, 2048]],
         )
         self.assertEqual([r["p"] for r in b.rows], list(range(2000, 2016)))
         self.assertTrue(events[-1]["restored"])
@@ -259,6 +270,31 @@ class TestGroup(unittest.TestCase):
             b.rows[i]["q"] = old
         self.assertEqual(b.writes, [])
 
+    def test_rest_ignores_old_goal_and_profile(self):
+        single = Fake()
+        single.r.update(goal=2100, traj=2090)
+        trial(single, False)
+        self.assertEqual(single.writes, [])
+
+        group = Group()
+        group.rows[6].update(goal=2100, traj=2090)
+        trial(group, False)
+        self.assertEqual(group.writes, [])
+
+    def test_failed_preload_readback_never_enables(self):
+        bus = Group()
+
+        def fail(address, values):
+            if address == 116:
+                bus.rows[6]["goal"] = values[6] + 1
+
+        bus.inject = fail
+        with self.assertRaisesRegex(
+            RuntimeError, "ID 6 preload: preload goal readback"
+        ):
+            trial(bus)
+        self.assertNotIn((64, [1] * 16), bus.writes)
+
     def test_partial_enable(self):
         b = Group()
 
@@ -269,7 +305,7 @@ class TestGroup(unittest.TestCase):
         b.inject = fail
         with self.assertRaisesRegex(RuntimeError, "ID 7"):
             trial(b)
-        self.assertFalse(any(a == 116 for a, _ in b.writes))
+        self.assertEqual(sum(a == 116 for a, _ in b.writes), 1)
         self.assertTrue(all(not r["torque"] for r in b.rows))
 
     def test_fault_after_goal(self):
@@ -277,7 +313,7 @@ class TestGroup(unittest.TestCase):
             b = Group()
 
             def fail(a, v, kind=fault, bus=b):
-                if a == 116:
+                if a == 116 and bus.rows[0]["torque"]:
                     if kind == "current":
                         bus.rows[8]["cur"] = 70
                     elif kind == "lost":
@@ -345,7 +381,9 @@ class TestFailureLocation(unittest.TestCase):
         for b, expected in [(Fake(2105), "run"), (Group(), "guard")]:
             if isinstance(b, Group):
                 b.inject = lambda a, _v, b=b: (
-                    b.rows[8].update(cur=70) if a == 116 else None
+                    b.rows[8].update(cur=70)
+                    if a == 116 and b.rows[0]["torque"]
+                    else None
                 )
             events = []
             with patch.object(z.sys, "stderr", new_callable=io.StringIO) as err:

@@ -52,7 +52,6 @@ class Checks:
 
     start_error: bool = True
     rest_drift: bool = True
-    rest_trajectory: bool = True
     rest_current: bool = True
     rest_velocity: bool = True
     tracking_error: bool = True
@@ -214,7 +213,7 @@ class Bus:
 
 def guard(r, start, target, enabled, goal, checks=FULL):
     require(r["hw"] == 0 and r["torque"] == int(enabled), "hardware or torque")
-    require(r["goal"] == goal, "goal readback")
+    require(goal is None or r["goal"] == goal, "goal readback")
     require(
         not checks.voltage_min or r["voltage"] >= STOP.voltage_min_dV, "low voltage"
     )
@@ -232,6 +231,8 @@ def guard(r, start, target, enabled, goal, checks=FULL):
         not checks.travel or abs(r["q"] - start) <= STOP.travel_from_start_ticks,
         "travel",
     )
+    if not enabled:
+        return
     require(
         not checks.profile_error or abs(r["q"] - r["traj"]) <= STOP.profile_error_ticks,
         "profile error",
@@ -244,7 +245,7 @@ def guard(r, start, target, enabled, goal, checks=FULL):
 
 
 def check_rest(r, start, target, checks=FULL):
-    guard(r, start, target, False, start, checks)
+    guard(r, start, target, False, None, checks)
     require(
         not checks.start_error or abs(r["q"] - target) <= STOP.start_error_ticks,
         "not at calibrated zero",
@@ -253,7 +254,6 @@ def check_rest(r, start, target, checks=FULL):
         not checks.rest_drift or abs(r["q"] - start) <= STOP.rest_drift_ticks,
         "rest drift",
     )
-    require(not checks.rest_trajectory or r["traj"] == start, "rest trajectory")
     require(
         not checks.rest_current or abs(r["cur"]) < STOP.rest_current_raw_exclusive,
         "rest current",
@@ -304,9 +304,16 @@ def replay(path, checks):
             last = (r["t"], r["tick"])
             if stage in ("rest", "preload"):
                 check_rest(r, start, target, checks)
+                if stage == "preload" and r.get("initial_goal") is not None:
+                    require(r["goal"] == r["initial_goal"], "preload goal readback")
             else:
                 guard(
-                    r, start, target, True, target if stage == "hold" else start, checks
+                    r,
+                    start,
+                    target,
+                    True,
+                    target if stage == "hold" else r.get("initial_goal", start),
+                    checks,
                 )
             count += 1
         require(count > 0, "no recorded samples")
@@ -383,12 +390,20 @@ def run(bus, arm, events):
     )
     last = None
 
-    def sample(stage):
+    def sample(stage, initial_goal=None):
         nonlocal last
         begin = clock()
         r = bus.sample(axis)
         end = clock()
-        events.append(dict(event=stage, t=end - t0, read_ms=(end - begin) * 1000, **r))
+        events.append(
+            dict(
+                event=stage,
+                t=end - t0,
+                read_ms=(end - begin) * 1000,
+                initial_goal=initial_goal,
+                **r,
+            )
+        )
         timing(checks, (end - begin) * 1000, end, r["tick"], last)
         last = (end, r["tick"])
         return r
@@ -412,9 +427,18 @@ def run(bus, arm, events):
         last = None
         r = sample("preload")
         check_rest(r, start, target)
+        require(all(r[k] == v for _, _, k, v in SETTINGS), "preload mismatch")
+        initial_goal = r["q"]
+        sent = clock()
+        bus.set(116, 4, initial_goal)
         require(
-            r["q"] == start and all(r[k] == v for _, _, k, v in SETTINGS),
-            "preload mismatch",
+            (clock() - sent) * 1000 < STOP.max_transaction_ms, "preload write deadline"
+        )
+        r = sample("preload", initial_goal)
+        check_rest(r, start, target)
+        require(
+            r["goal"] == initial_goal and all(r[k] == v for _, _, k, v in SETTINGS),
+            "preload goal readback",
         )
         enabled = clock()
         bus.set(64, 1, 1)
@@ -422,8 +446,8 @@ def run(bus, arm, events):
             (clock() - enabled) * 1000 < STOP.max_transaction_ms,
             "enable write deadline",
         )
-        r = sample("enabled")
-        guard(r, start, target, True, start)
+        r = sample("enabled", initial_goal)
+        guard(r, start, target, True, initial_goal)
         require(
             abs(r["q"] - target) <= STOP.start_error_ticks
             and all(r[k] == v for _, _, k, v in SETTINGS),
@@ -487,16 +511,19 @@ def validate_all(frame, old, targets, previous, checks):
             q = old[i]["q"]
             if stage in ("rest", "preload"):
                 check_rest(r, q, targets[i], checks)
+                if stage == "preload" and "initial_goals" in frame:
+                    require(
+                        r["goal"] == frame["initial_goals"][i], "preload goal readback"
+                    )
             else:
-                guard(
-                    r, q, targets[i], True, targets[i] if stage == "hold" else q, checks
-                )
+                goal = targets[i]
+                if stage == "enabled":
+                    goal = frame["initial_goals"][i] if "initial_goals" in frame else q
+                guard(r, q, targets[i], True, goal, checks)
             if stage == "rest":
                 require(r["watch"] == 0, "watchdog not clear")
             else:
                 require(all(r[k] == v for _, _, k, v in SETTINGS), "settings mismatch")
-            if stage == "preload":
-                require(r["q"] == q, "preload mismatch")
             if stage == "enabled":
                 require(
                     abs(r["q"] - targets[i]) <= STOP.start_error_ticks,
@@ -601,7 +628,7 @@ def run_all(bus, arm, events):
     start_all(old, targets, checks)
     previous = None
 
-    def sample(stage):
+    def sample(stage, initial_goals=None):
         nonlocal previous
         begin = clock()
         rows = bus.sync_rows()
@@ -612,9 +639,12 @@ def run_all(bus, arm, events):
             "read_ms": (end - begin) * 1000,
             "rows": rows,
         }
+        if initial_goals is not None:
+            frame["initial_goals"] = initial_goals
         events.append(frame)
         validate_all(frame, old, targets, previous, checks)
         previous = frame
+        return rows
 
     def send(a, n, values):
         begin = clock()
@@ -642,10 +672,13 @@ def run_all(bus, arm, events):
                 ("setup readback", k),
             )
         previous = None
-        sample("preload")
+        rows = sample("preload")
+        initial_goals = [r["q"] for r in rows]
+        send(116, 4, initial_goals)
+        sample("preload", initial_goals)
         enabled = clock()
         send(64, 1, [1] * 16)
-        sample("enabled")
+        sample("enabled", initial_goals)
         send(116, 4, targets)
         begin = clock()
         while True:
