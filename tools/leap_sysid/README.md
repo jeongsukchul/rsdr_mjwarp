@@ -116,7 +116,12 @@ python tools/leap_sysid/analyze_multi_sysid.py path/to/multi_sysid.jsonl --out /
   --out /tmp/leap_collision_report.json
 .venv/bin/python tools/leap_sysid/sim/plan_collision_screen.py \
   --model tools/leap_sysid/results/leap_hand_collision_20261223.mjb \
+  --trials 1024 \
   --out /tmp/leap_candidate_plan.json
+.venv/bin/python tools/leap_sysid/sim/check_combined_stages.py \
+  /tmp/leap_candidate_plan.json \
+  --model tools/leap_sysid/results/leap_hand_collision_20261223.mjb \
+  --out /tmp/leap_combined_plan.json
 ```
 
 검사기는 기본 MJCF에서 빠진 엄지의 충돌 형상도 포함해 손가락 간 및 일부 손가락–손바닥 형상 거리를 직접 계산한다. 후보 생성기는 16축에 서로 다른 주파수를 주고 범위와 주파수를 각각 확대하며, 형상 간 5mm 여유·모델 관절 범위·전송 목표 랭크·지정 속도 한도를 검사한다. `passes`는 어디까지나 **명목 시뮬레이션의 유한 표본 검사** 통과다. 실물 형상, 정확한 좌표 변환, 실제 동역학, 외부 물체 및 샘플 사이 충돌은 보증하지 않는다. 후보 생성 및 검사는 실기 수집기를 구동하지 않는다.

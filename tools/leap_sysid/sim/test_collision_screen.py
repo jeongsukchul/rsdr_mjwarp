@@ -4,7 +4,9 @@ import unittest
 import json
 import tempfile
 import math
+import sys
 from pathlib import Path
+from unittest.mock import patch
 
 import mujoco as mj
 import numpy as np
@@ -12,6 +14,7 @@ import numpy as np
 from inspect_collisions import inspect, make_pairs
 from plan_collision_screen import closest, search
 from collision_model import load_hand_model
+import check_combined_stages
 
 
 class CollisionScreenTest(unittest.TestCase):
@@ -70,6 +73,15 @@ class CollisionScreenTest(unittest.TestCase):
             result = inspect(path)
         self.assertGreater(result["measured"]["poses_with_overlap"], 0)
         self.assertGreater(result["sent_targets"]["poses_with_overlap"], 0)
+
+    def test_combined_stages_reject_model_hash_mismatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = Path(tmp) / "plan.json"
+            plan.write_text(json.dumps({"model_source_sha256": "wrong"}))
+            with patch.object(sys, "argv", ["check_combined_stages", str(plan),
+                                           "--out", str(Path(tmp) / "out.json")]):
+                with self.assertRaisesRegex(ValueError, "plan and collision model hashes differ"):
+                    check_combined_stages.main()
 
 
 if __name__ == "__main__":
