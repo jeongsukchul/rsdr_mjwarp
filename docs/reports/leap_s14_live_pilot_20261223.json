@@ -1,0 +1,114 @@
+{
+  "capture": "s14_live_pilot_20261223T164627Z.jsonl",
+  "sha256": "280c876a27cc0542eaf95445686970c1f895d345f27ac4366b36def22791893b",
+  "completed": false,
+  "preflight": {
+    "recovery": {
+      "minimum_clearance_m": 0.005158107489407289,
+      "initial_clearance_floor_m": 0.005,
+      "max_speed_raw_equivalent": 1.1776013642095908,
+      "last_ticks": [
+        1864,
+        1968,
+        1993,
+        2463,
+        1864,
+        1993,
+        2027,
+        2650,
+        1865,
+        2049,
+        1818,
+        2541,
+        1841,
+        4092,
+        2204,
+        2160
+      ]
+    },
+    "route": {
+      "minimum_target_clearance_m": 0.007372962512287497,
+      "minimum_motion_clearance_m": 0.006970428992408147,
+      "max_speed_raw_equivalent": 9.863210674863948
+    },
+    "policy": {
+      "frames": 40,
+      "min_clearance_m": 0.007031674621762517,
+      "reduced_for_collision": 0
+    }
+  },
+  "command_hz": 20,
+  "guard_hz": 80,
+  "slew_cap_ticks": 7,
+  "largest_step_ticks": 7,
+  "feedback_frames": 40,
+  "confirmed_applied_frames": 40,
+  "torque_off_verified": true,
+  "settings_restored": true,
+  "abort": "RuntimeError('ID 0 hold: late frame')",
+  "position_span_ticks": [
+    90,
+    55,
+    11,
+    66,
+    123,
+    96,
+    114,
+    58,
+    137,
+    17,
+    90,
+    97,
+    91,
+    147,
+    138,
+    70
+  ],
+  "compute_p95_ms": 18.013657722622156,
+  "commanded_distinct_frames": 40,
+  "id14_motor_goal_span_ticks": 214,
+  "max_abs_current_raw": 122,
+  "max_abs_speed_raw": 10,
+  "minimum_clearance_m": 0.005220983671800057,
+  "minimum_policy_clearance_m": 0.006975308453756491,
+  "max_hold_gap_ms": 30.073187313973904,
+  "post_abort_read_only": {
+    "q_ticks": [
+      1840,
+      1979,
+      1960,
+      2476,
+      1821,
+      2027,
+      1960,
+      2635,
+      1844,
+      2026,
+      1825,
+      2589,
+      1850,
+      5418,
+      1542,
+      1768
+    ],
+    "torque_disabled": true,
+    "model_clearance_m": 0.0003822744471536302,
+    "pair": [
+      "th_px_collision_1",
+      "palm_collision_10"
+    ]
+  },
+  "offline_benchmark": {
+    "frames": 40,
+    "same_applied_targets": true,
+    "exact_path_p95_ms": 13.312524650245905,
+    "optimized_path_p95_ms": 2.4275143165141344
+  },
+  "retry_read_only": {
+    "capture": "s14_retry_check_20261223T165425Z.jsonl",
+    "sha256": "924bb61e8e73be434c0fb2052cb536f057a3bdae10414ec4c7cf1ecbf977cfab",
+    "reasons": [
+      "RuntimeError('unexpected initial posture for recovery')"
+    ]
+  }
+}

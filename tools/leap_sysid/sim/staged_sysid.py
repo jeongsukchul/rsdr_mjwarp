@@ -108,7 +108,8 @@ def predict_preparation(model, start, zero, scale, commands, clearance=None, com
         model.actuator_ctrlrange[initial_outside, 0] = lower[initial_outside]
 
 
-def collect(bus, old, start, commands, clearance, recovery, events, transition=None, command_hz=COMMAND_HZ):
+def collect(bus, old, start, commands, clearance, recovery, events, transition=None, command_hz=COMMAND_HZ,
+            command_source=None, max_goal_step=None):
     prev = None
     begin = z.clock()
     offset = HZ // command_hz
@@ -180,7 +181,15 @@ def collect(bus, old, start, commands, clearance, recovery, events, transition=N
                               ("PD endpoint differs from screened start", q.tolist(), expected.tolist()))
                     recovery = strict
                     print("20-second PD preparation complete. Entering the screened SysID motion.", flush=True)
-                goal = np.clip(requested, q-97, q+97).tolist()
+                if command_source is not None:
+                    requested = command_source(j//offset, rows, last_goal, requested, events)
+                lower, upper = q-97, q+97
+                if max_goal_step is not None:
+                    last = np.asarray(last_goal)
+                    lower = np.maximum(lower, last-max_goal_step)
+                    upper = np.minimum(upper, last+max_goal_step)
+                    z.require(np.all(lower <= upper), "no goal satisfies tracking and slew limits")
+                goal = np.clip(requested, lower, upper).tolist()
                 clearance.require_clear(goal, floor)
                 if isinstance(recovery, StrictGuard):
                     recovery.observe(rows, goal)
