@@ -264,10 +264,16 @@ def run_trial(args, model, model_hash):
             scale = math.tau / cfg["ticks_per_turn"]
             floor = zero + np.ceil((model.jnt_range[:, 0] + .05) / scale)
             goal = np.maximum(start, floor).astype(int)
-            z.require(np.all((goal-start)[[i for i in range(16) if i not in (0, 4, 8, 12)]] == 0),
+            recovery_axes = (0, 4, 8, 12, 14) if args.recover_id14 else (0, 4, 8, 12)
+            z.require(np.all((goal-start)[[i for i in range(16) if i not in recovery_axes]] == 0),
                       "unexpected axis needs initial clearance preparation")
-            z.require(np.all(goal-start <= 100), "unexpected initial pose for recovery")
+            z.require(np.all((goal-start)[np.arange(16) != 14] <= 100), "unexpected initial pose for recovery")
             setup = list(preparation(start, goal, command_hz=command_hz))
+            if args.recover_id14:
+                # Return inward at 20 ticks/s during preparation, before the strict SysID guard.
+                for i, target in enumerate(setup):
+                    target[14] = min(goal[14], start[14] + 20 * i // command_hz)
+                z.require(setup[-1][14] == goal[14], "ID 14 cannot reach the recovery goal during PD preparation")
             clearance = Clearance(model, zero, scale)
             initial_gap, pair = clearance.measure(start)
             if MARGIN <= initial_gap < MARGIN + .0003 and set(pair) == {
@@ -349,6 +355,8 @@ def main():
                         help="Hold the screened task pose under PD before starting SysID excitation")
     parser.add_argument("--recover-thumb", action="store_true",
                         help="Use the screened staged recovery for a relaxed CMC and rotated thumb")
+    parser.add_argument("--recover-id14", action="store_true",
+                        help="Allow a screened inward PD recovery from ID 14 below its model limit")
     parser.add_argument("--id14-inward-deg", type=float, default=12,
                         help="Inward ID 14 angle with the corrected motor direction")
     parser.add_argument("--large-excitation", action="store_true",
