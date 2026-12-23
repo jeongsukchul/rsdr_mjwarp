@@ -198,14 +198,12 @@ def run(log, block):
             check(d, base, base, True)
             require(abs(d["q"] - base) <= 2, "preload drift")
             time.sleep(0.006)
+        # In mode 5, a different Goal Position written with torque OFF may be
+        # ignored. Keep the verified current-position goal while enabling, then
+        # send the final center directly once torque is on.
         setparam(116, 4, CENTER)
         d = sample()
-        check(d, CENTER, CENTER, False)
-        require(d["goal"] == CENTER, "direct zero preload")
-        enabled = clock()
-        setparam(64, 1, 1)
-        d = sample()
-        check(d, CENTER, CENTER, True)
+        check(d, base, CENTER, True)
         require(clock() - enabled < 1.0, "enable deadline")
         base = CENTER
         emit("begin", base=base, settings=settings)

@@ -375,27 +375,24 @@ def run(bus, arm, events):
         r = sample("preload")
         check_rest(r, target)
         require(all(r[k] == v for _, _, k, v in SETTINGS), "preload mismatch")
-        initial_goal = target
-        sent = clock()
-        bus.set(116, 4, target)
-        require(
-            (clock() - sent) * 1000 < STOP.max_transaction_ms, "goal write deadline"
-        )
-        r = sample("preload", initial_goal)
-        check_rest(r, target)
-        require(r["goal"] == target, "preload goal readback")
+        previous_goal = r["goal"]
+        require(previous_goal == r["q"], "initial goal not at measured position")
         enabled = clock()
         bus.set(64, 1, 1)
         require(
             (clock() - enabled) * 1000 < STOP.max_transaction_ms,
             "enable write deadline",
         )
-        r = sample("enabled", target)
-        guard(r, target, True, target)
+        r = sample("enabled", previous_goal)
+        guard(r, target, True, previous_goal)
+        require(all(r[k] == v for _, _, k, v in SETTINGS), "enable mismatch")
+        sent = clock()
+        bus.set(116, 4, target)
         require(
-            all(r[k] == v for _, _, k, v in SETTINGS),
-            "enable mismatch",
+            (clock() - sent) * 1000 < STOP.max_transaction_ms, "goal write deadline"
         )
+        r = sample("hold")
+        guard(r, target, True, target)
         begin = clock()
         j = 0
         while True:
@@ -443,24 +440,21 @@ def validate_all(frame, old, targets, previous, checks):
             q = old[i]["q"]
             if stage in ("rest", "preload"):
                 check_rest(r, targets[i], checks)
-                if stage == "preload" and "initial_goals" in frame:
+                if stage == "preload":
                     require(
-                        r["goal"] == frame["initial_goals"][i], "preload goal readback"
+                        r["goal"] == r["q"], "initial goal not at measured position"
                     )
             else:
-                goal = targets[i]
-                if stage == "enabled":
-                    goal = frame["initial_goals"][i] if "initial_goals" in frame else q
+                goal = (
+                    frame["initial_goals"][i]
+                    if stage == "enabled" and "initial_goals" in frame
+                    else (q if stage == "enabled" else targets[i])
+                )
                 guard(r, targets[i], True, goal, checks)
             if stage == "rest":
                 require(r["watch"] == 0, "watchdog not clear")
             else:
                 require(all(r[k] == v for _, _, k, v in SETTINGS), "settings mismatch")
-            if stage == "enabled":
-                require(
-                    r["goal"] == targets[i],
-                    "enable goal mismatch",
-                )
         except RuntimeError as exc:
             raise RuntimeError(f"ID {i} {stage}: {exc}") from exc
 
@@ -604,18 +598,12 @@ def run_all(bus, arm, events):
                 ("setup readback", k),
             )
         previous = None
-        sample("preload")
-        for axis, target in enumerate(targets):
-            begin = clock()
-            bus.set_one(axis, 116, 4, target)
-            require(
-                (clock() - begin) * 1000 < STOP.max_transaction_ms,
-                ("goal write deadline", axis),
-            )
-        sample("preload", targets)
+        preload_rows = sample("preload")
+        previous_goals = [r["goal"] for r in preload_rows]
         enabled = clock()
         send(64, 1, [1] * 16)
-        sample("enabled", targets)
+        sample("enabled", previous_goals)
+        send(116, 4, targets)
         begin = clock()
         while True:
             before = clock()

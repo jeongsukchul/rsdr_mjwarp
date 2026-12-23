@@ -48,6 +48,8 @@ class Fake:
         if self.fail_off and a == 64 and not value:
             raise TimeoutError
         key = next(k for k, pair in z.FIELDS.items() if pair == (a, n))
+        if a == 116 and not self.r["torque"]:
+            return
         self.r[key] = value
 
     def read(self, i, a, n):
@@ -133,6 +135,11 @@ class Test(unittest.TestCase):
             b.axis = axis
             trial(b)
             self.assertEqual([v for a, v in b.writes if a == 116], [target])
+            goal_index = next(i for i, item in enumerate(b.writes) if item[0] == 116)
+            enable_index = next(
+                i for i, item in enumerate(b.writes) if item == (64, 1)
+            )
+            self.assertLess(enable_index, goal_index)
             self.assertEqual(b.r["torque"], 0)
             self.assertEqual(b.r["p"], 2100)
             self.assertEqual(b.r["gc"], 2352)
@@ -212,6 +219,8 @@ class Group(Fake):
         self.writes.append((a, values))
         key = next(k for k, pair in z.FIELDS.items() if pair == (a, n))
         for r, v in zip(self.rows, values, strict=True):
+            if a == 116 and not r["torque"]:
+                continue
             r[key] = v
         if self.inject:
             self.inject(a, values)
@@ -231,17 +240,15 @@ class TestGroup(unittest.TestCase):
         self.assertEqual(
             [item[1] for item in b.writes if item[0] == 64], [[1] * 16, [0] * 16]
         )
-        goals = [
-            (item[1], item[2]) for item in b.writes if len(item) == 3 and item[0] == 116
-        ]
-        self.assertEqual(goals, list(enumerate([2048] * 13 + [4096, 2048, 2048])))
+        goals = [item[1] for item in b.writes if item[0] == 116]
+        self.assertEqual(goals, [[2048] * 13 + [4096, 2048, 2048]])
         self.assertLess(
-            next(i for i, item in enumerate(b.writes) if item[0] == 116),
             next(
                 i
                 for i, item in enumerate(b.writes)
                 if item[0] == 64 and item[1] == [1] * 16
             ),
+            next(i for i, item in enumerate(b.writes) if item[0] == 116),
         )
         self.assertEqual([r["p"] for r in b.rows], list(range(2000, 2016)))
         self.assertTrue(events[-1]["restored"])
@@ -272,21 +279,16 @@ class TestGroup(unittest.TestCase):
         trial(group, False)
         self.assertEqual(group.writes, [])
 
-    def test_failed_preload_readback_never_enables(self):
+    def test_preload_requires_existing_goal_at_position(self):
         bus = Group()
-
-        def fail(address, values):
-            if address == 116:
-                bus.rows[6]["goal"] = values[6] + 1
-
-        bus.inject = fail
+        bus.rows[6]["goal"] += 1
         with self.assertRaisesRegex(
-            RuntimeError, "ID 6 preload: preload goal readback"
+            RuntimeError, "ID 6 preload: initial goal not at measured position"
         ):
             trial(bus)
         self.assertNotIn((64, [1] * 16), bus.writes)
 
-    def test_direct_zero_is_preloaded_before_enable_for_far_axes(self):
+    def test_direct_zero_is_sent_after_enable_for_far_axes(self):
         b = Group()
         positions = [
             1839,
@@ -319,10 +321,10 @@ class TestGroup(unittest.TestCase):
             for i, item in enumerate(b.writes)
             if item[0] == 64 and item[1] == [1] * 16
         )
-        self.assertLess(goal_index, enable_index)
+        self.assertLess(enable_index, goal_index)
         self.assertEqual(
-            [(item[1], item[2]) for item in b.writes if item[0] == 116],
-            list(enumerate([2048] * 13 + [4096, 2048, 2048])),
+            [item[1] for item in b.writes if item[0] == 116],
+            [[2048] * 13 + [4096, 2048, 2048]],
         )
         self.assertEqual(b.r["torque"], 0)
 
@@ -336,7 +338,7 @@ class TestGroup(unittest.TestCase):
         b.inject = fail
         with self.assertRaisesRegex(RuntimeError, "ID 7"):
             trial(b)
-        self.assertEqual(sum(item[0] == 116 for item in b.writes), 16)
+        self.assertEqual(sum(item[0] == 116 for item in b.writes), 0)
         self.assertTrue(all(not r["torque"] for r in b.rows))
 
     def test_fault_after_goal(self):
@@ -351,7 +353,7 @@ class TestGroup(unittest.TestCase):
                         raise KeyboardInterrupt
                     if kind == "current":
                         bus.rows[8]["cur"] = 70
-                if a == 64 and v[0] and kind == "goal":
+                if a == 116 and kind == "goal":
                     bus.rows[4]["goal"] += 1
 
             b.inject = fail
