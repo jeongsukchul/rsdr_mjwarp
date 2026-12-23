@@ -73,7 +73,7 @@ class Test(unittest.TestCase):
             "current": {"cur": 500},
             "velocity": {"v": 9},
             "temperature": {"temp": 38},
-            "voltage_min": {"voltage": 47},
+            "voltage_min": {"voltage": 46},
             "voltage_max": {"voltage": 56},
         }
         for name, changes in cases.items():
@@ -152,7 +152,7 @@ class Test(unittest.TestCase):
             "cur": -500,
             "v": 9,
             "temp": 38,
-            "voltage": 47,
+            "voltage": 46,
             "hw": 1,
             "watch": -1,
             "goal": 2070,

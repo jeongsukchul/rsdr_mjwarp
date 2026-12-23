@@ -74,14 +74,14 @@ class CoverageSysIDTest(unittest.TestCase):
             holds = [event for event in events if event["event"] == "hold"]
             failed = copy.deepcopy(holds[200])
             failed.pop("step")
-            failed["rows"][3]["voltage"] = 47
+            failed["rows"][3]["voltage"] = 46
             prefix = [event for event in events if event["event"] in ("pre", "design", "rest", "preload", "enabled", "recovery")]
             partial = prefix + holds[:200] + [failed] + [event for event in events
                       if event["event"] in ("off", "post")] + [{"event": "abort", "reason": "low voltage"}]
             path.write_text("".join(json.dumps(event) + "\n" for event in partial))
             report = analyze(path, allow_partial=True)
             self.assertEqual(report["status"], "partial")
-            self.assertEqual(report["failed_frame"]["voltage_dV"][3], 47)
+            self.assertEqual(report["failed_frame"]["voltage_dV"][3], 46)
             self.assertEqual(report["failed_frame_model_violations"], [])
             self.assertIsNone(report["input_condition"])
 

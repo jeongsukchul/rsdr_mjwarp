@@ -24,7 +24,7 @@ class Limits:
     current_raw_exclusive: int = 500
     velocity_raw: int = 8
     temp_c_exclusive: int = 38
-    voltage_min_dV: int = 48
+    voltage_min_dV: int = 47
     voltage_max_dV: int = 55
     watchdog_20ms: int = 5
     max_transaction_ms: float = 12.0
