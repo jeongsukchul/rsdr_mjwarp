@@ -5,6 +5,7 @@ import copy
 import json
 import sys
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -17,6 +18,13 @@ from test_model_limits import outside_group
 
 
 class CoverageSysIDTest(unittest.TestCase):
+    def test_velocity_override_still_stops_above_threshold(self):
+        row = Group().rows[0] | {"torque": 1, "v": -14}
+        with patch.object(z, "STOP", replace(z.STOP, velocity_raw=20)):
+            z.guard(row, 2048, True, row["goal"])
+            with self.assertRaisesRegex(RuntimeError, "velocity"):
+                z.guard(row | {"v": -21}, 2048, True, row["goal"])
+
     def test_lead_clip_is_relative_to_measured_position_and_model_bounds(self):
         self.assertEqual(c.LEAD_LIMIT_TICKS, 97)
         q = [2048] * 16

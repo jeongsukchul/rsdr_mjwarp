@@ -6,7 +6,7 @@ import json
 import math
 import signal
 import time
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import model_coverage_plan as planner
@@ -191,15 +191,20 @@ def run(bus, events):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port")
+    parser.add_argument("--velocity-stop-raw", type=int, default=z.STOP.velocity_raw,
+                        help="Absolute present-velocity stop in raw units for this run")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--arm", action="store_true")
     args = parser.parse_args()
+    z.require(args.velocity_stop_raw > 0, "velocity stop must be positive")
+    z.STOP = replace(z.STOP, velocity_raw=args.velocity_stop_raw)
     if not (args.check or args.arm):
         print("Preview only; use --check with a port for nominal model coverage.")
         return 0
     z.require(args.port, "port required")
     if args.arm:
+        print("Velocity stop raw", z.STOP.velocity_raw, flush=True)
         z.require(input("Clear hand, power cutoff ready. Type COVERAGE-ALL: ") == "COVERAGE-ALL", "cancel")
     if args.check:
         bus = z.Bus(args.port, "all")
