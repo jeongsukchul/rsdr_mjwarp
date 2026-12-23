@@ -21,7 +21,7 @@ ZERO = tuple(0 if i == 13 else 2048 for i in range(16))
 @dataclass(frozen=True)
 class Limits:
     # Trial limits, not manufacturer ratings. Full limits always apply when torque can be enabled.
-    current_raw_exclusive: int = 70
+    current_raw_exclusive: int = 200
     velocity_raw: int = 8
     temp_c_exclusive: int = 38
     voltage_min_dV: int = 48
