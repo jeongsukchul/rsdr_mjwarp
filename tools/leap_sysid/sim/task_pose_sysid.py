@@ -11,9 +11,53 @@ import mujoco as mj
 import numpy as np
 
 from staged_sysid import (
-    COMMAND_HZ, HZ, MARGIN, ROOT, VELOCITY_STOP, Clearance, RecoveryGuard,
+    COMMAND_HZ, HZ, MARGIN, MINIMUM_PREPARATION_MARGIN, ROOT, VELOCITY_STOP, Clearance, RecoveryGuard,
     StrictGuard, collect, limits_for, load_hand_model, predict_preparation, preparation, z,
 )
+
+
+class ThumbRecoveryClearance(Clearance):
+    def preparation_margin(self, start):
+        distance, pair = self.measure(start)
+        if distance >= MINIMUM_PREPARATION_MARGIN:
+            return super().preparation_margin(start)
+        q = (start - self.zero) * self.scale
+        # The partially closed finish can leave the thumb rotated as the CMC
+        # relaxes. Limit recovery to the observed positive-clearance geometry.
+        z.require(set(pair) == {"th_px_collision_1", "palm_collision_10"}
+                  and distance >= .003 and q[12] < self.model.jnt_range[12, 0]
+                  and 60 <= start[13] - self.zero[13] <= 160,
+                  ("unexpected thumb recovery start", distance, pair))
+        return distance - .00015
+
+
+class ReversedThumbBus(z.Bus):
+    """Keep ID 14 in model coordinates inside the controller."""
+
+    @staticmethod
+    def model_row(row):
+        row = row.copy()
+        for key in ("q", "traj", "goal"):
+            row[f"motor_{key}"] = row[key]
+            row[key] = 2 * z.ZERO[14] - row[key]
+        for key in ("v", "gv"):
+            row[key] = -row[key]
+        return row
+
+    def sample(self, axis):
+        row = super().sample(axis)
+        return self.model_row(row) if axis == 14 else row
+
+    def sync_rows(self):
+        rows = super().sync_rows()
+        rows[14] = self.model_row(rows[14])
+        return rows
+
+    def sync_set(self, address, size, values):
+        if address == 116:
+            values = list(values)
+            values[14] = 2 * z.ZERO[14] - values[14]
+        super().sync_set(address, size, values)
 
 
 def pose_bank(run):
@@ -57,34 +101,58 @@ def select(model, bank):
                 task_percentiles_rad=[p01.tolist(), median.tolist(), p99.tolist()])
 
 
-def design(start, center, scale, prior_amplitudes=None):
-    # Keep enough velocity headroom for profile 2, including tick quantization.
+def design(start, center, scale, prior_amplitudes=None, alternate=False, return_fraction=0,
+           large=False, phase_seed=None):
     if prior_amplitudes is None:
         seconds, max_ticks = 12, 14
         frequencies = np.arange(2, 18) / seconds
     else:
         z.require(len(prior_amplitudes) == 16 and np.all(np.isfinite(prior_amplitudes)),
                   "invalid prior 16-axis amplitudes")
-        seconds, max_ticks = 24, 20
+        seconds, max_ticks = 24, 40 if large else 20
         frequencies = np.empty(16)
-        frequencies[np.argsort(prior_amplitudes)] = np.arange(2, 18) / seconds
-    amplitude = np.minimum(max_ticks, np.floor(.036 / (math.tau * frequencies * scale))).astype(int)
-    phase = np.random.default_rng(13).uniform(0, math.tau, 16)
+        bins = np.arange(2, 18)
+        if alternate:
+            bins = bins.reshape(-1, 2)[:, ::-1].ravel()
+        frequencies[np.argsort(prior_amplitudes)] = bins / seconds
+    speed_budget = .10 if large else .036
+    travel_rate = .060 if large else .037
+    amplitude = np.minimum(max_ticks, np.floor(speed_budget / (math.tau * frequencies * scale))).astype(int)
+    seed = phase_seed if phase_seed is not None else (17 if alternate else 13)
+    phase = np.random.default_rng(seed).uniform(0, math.tau, 16)
     time = np.arange(seconds * COMMAND_HZ) / COMMAND_HZ
     fade = np.clip(np.minimum(time, seconds - time) / 1.0, 0, 1)
     offsets = np.rint(fade[:, None] * amplitude *
                       np.sin(math.tau * time[:, None] * frequencies + phase)).astype(int)
-    duration = np.max(np.abs(center - start)) * scale / .037
+    duration = np.max(np.abs(center - start)) * scale / travel_rate
     travel_frames = math.ceil(duration * COMMAND_HZ)
-    approach = np.rint(np.linspace(start, center, travel_frames + 1)).astype(int)
+    approach = np.linspace(start, center, travel_frames + 1)
+    if large:
+        # Separate the middle and ring tips along the transition. The offsets
+        # vanish before the measured excitation and preserve the task center.
+        spread = np.sin(np.linspace(0, math.pi, travel_frames + 1))
+        approach[:, [5, 9]] += spread[:, None] * [-16, 16]
+    approach = np.rint(approach).astype(int)
     dwell = np.repeat(center[None, :], COMMAND_HZ * 2, axis=0)
-    retreat = np.repeat(start[None, :], COMMAND_HZ * 2, axis=0)
-    commands = np.concatenate((approach, dwell, center + offsets, approach[::-1], retreat))
+    finish = round(return_fraction * travel_frames)
+    retreat = approach[finish:][::-1]
+    if finish:
+        # A torque-off CMC can relax before the axial joint follows. Return the
+        # axial joint first while the hand is still partially closed.
+        release = retreat[-1].copy()
+        release[13] = start[13]
+        release_frames = math.ceil(abs(release[13] - retreat[-1, 13]) * scale * COMMAND_HZ / travel_rate)
+        axial_return = np.rint(np.linspace(retreat[-1], release, release_frames + 1)).astype(int)
+        retreat = np.concatenate((retreat, axial_return[1:]))
+    settle = np.repeat(retreat[-1:], COMMAND_HZ * 2, axis=0)
+    commands = np.concatenate((approach, dwell, center + offsets, retreat, settle))
     rank = int(np.linalg.matrix_rank(offsets - offsets.mean(axis=0)))
     z.require(rank == 16, ("planned excitation rank", rank))
     return commands, dict(center_ticks=center.tolist(), frequencies_hz=frequencies.tolist(),
                           amplitudes_ticks=amplitude.tolist(), input_rank=rank,
                           motion_seconds=len(commands) / COMMAND_HZ,
+                          return_fraction=return_fraction, last_goal_ticks=retreat[-1].tolist(),
+                          phase_seed=seed,
                           excitation_start_s=20 + (len(approach) + len(dwell)) / COMMAND_HZ,
                           excitation_seconds=seconds)
 
@@ -129,7 +197,12 @@ def run_trial(args, model, model_hash):
     z.require((z.PROFILE_ACCEL, z.PROFILE_SPEED) == (2, 2), "requires measured profile 2/2")
     z.require(not (z.CHECKS.disabled() or z.FULL.disabled()), "all hardware checks required")
     z.STOP = replace(z.STOP, velocity_raw=VELOCITY_STOP)
-    bus = z.Bus(args.port, "all")
+    profile_speed = 5 if args.large_excitation else 2
+    profile_rate = .04621 * profile_speed / 2
+    if args.large_excitation:
+        z.SETTINGS = tuple((a, n, key, profile_speed if key == "speed" else value)
+                           for a, n, key, value in z.SETTINGS)
+    bus = ReversedThumbBus(args.port, "all")
     events = []
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, signal.default_int_handler)
@@ -145,30 +218,44 @@ def run_trial(args, model, model_hash):
             z.require(np.all((goal-start)[[i for i in range(16) if i not in (0, 4, 8, 12)]] == 0),
                       "unexpected axis needs initial clearance preparation")
             z.require(np.all(goal-start <= 100), "unexpected initial pose for recovery")
-            recovery = RecoveryGuard(old, goal.tolist())
             setup = list(preparation(start, goal))
-            sim_prep = predict_preparation(model, start, zero, scale, setup)
+            clearance = Clearance(model, zero, scale)
+            if args.recover_thumb:
+                clearance = ThumbRecoveryClearance(model, zero, scale)
+                for i, target in enumerate(setup):
+                    # Recover the CMC first, then unwind the axial joint at no
+                    # more than fifteen ticks per second.
+                    travel = max(0, 3 * (i - 6 * COMMAND_HZ) // 2)
+                    target[13] = start[13] + np.clip(zero[13] - start[13], -travel, travel)
+            recovery = RecoveryGuard(old, setup[-1].tolist())
+            sim_prep = predict_preparation(model, start, zero, scale, setup, clearance=clearance)
             prepared = np.asarray(sim_prep["last_ticks"])
             anchor = np.asarray(plan["anchors"][args.anchor]["q_rad"], dtype=float)
             z.require(anchor.shape == (16,) and np.all(np.isfinite(anchor)), "invalid task anchor")
+            anchor[14] = math.radians(args.id14_inward_deg)
             prior = None
             if args.prior_summary:
                 previous = json.loads(args.prior_summary.read_text())["first"]
                 z.require(previous["completed"] and previous["torque_off_verified"],
                           "prior in-motion trial must have completed")
                 prior = previous["excitation"]["measured_ticks"]
-            commands, design_info = design(prepared, zero + np.rint(anchor / scale).astype(int), scale, prior)
+            center = zero + np.rint(anchor / scale).astype(int)
+            commands, design_info = design(prepared, center, scale, prior, alternate=args.alternate,
+                                           return_fraction=args.return_fraction, large=args.large_excitation,
+                                           phase_seed=args.phase_seed)
             nominal = screen_motion(model, prepared, commands, zero, scale)
-            fitted_profile = screen_motion(model, prepared, commands, zero, scale, .04621)
+            fitted_profile = screen_motion(model, prepared, commands, zero, scale, profile_rate)
             info = dict(preparation=sim_prep, design=design_info, nominal_pd=nominal,
-                        fitted_profile=fitted_profile)
+                        fitted_profile=fitted_profile, profile_speed_raw=profile_speed,
+                        simulated_profile_rate_rad_s=profile_rate)
             events.append(dict(event="pre", rows=old, model_hash=model_hash, simulation=info,
-                               command_hz=COMMAND_HZ, guard_hz=HZ, task_anchor=args.anchor))
+                               command_hz=COMMAND_HZ, guard_hz=HZ, task_anchor=args.anchor,
+                               reversed_id14=True))
             print(json.dumps(info), flush=True)
             if args.arm:
                 _, bounds = limits_for(old)
-                rows = collect(bus, old, start, [*setup, *commands], Clearance(model, zero, scale),
-                               recovery, events, (prepared, StrictGuard(bounds)))
+                rows = collect(bus, old, start, [*setup, *commands], clearance, recovery, events,
+                               (prepared, StrictGuard(bounds)))
                 events.append(dict(event="complete", rows=rows))
             return 0
         except (Exception, KeyboardInterrupt) as exc:
@@ -192,10 +279,29 @@ def main():
     parser.add_argument("--anchor", type=int, choices=(0, 1), default=0)
     parser.add_argument("--prior-summary", type=Path,
                         help="Assign lower frequencies and larger amplitudes to weak axes")
+    parser.add_argument("--alternate", action="store_true",
+                        help="Swap adjacent frequencies and change phases for a held-out input")
+    parser.add_argument("--return-fraction", type=float, default=0,
+                        help="End partway along the approach, measured from the prepared pose")
+    parser.add_argument("--recover-thumb", action="store_true",
+                        help="Use the screened staged recovery for a relaxed CMC and rotated thumb")
+    parser.add_argument("--id14-inward-deg", type=float, default=12,
+                        help="Inward ID 14 angle with the corrected motor direction")
+    parser.add_argument("--large-excitation", action="store_true",
+                        help="Use the larger motion with speed profile 5")
+    parser.add_argument("--phase-seed", type=int, choices=range(100), metavar="0..99")
     parser.add_argument("--arm", action="store_true")
     args = parser.parse_args()
     if args.plan and not args.port:
         parser.error("--plan requires --port")
+    if args.alternate and not args.prior_summary:
+        parser.error("--alternate requires --prior-summary")
+    if args.large_excitation and not args.prior_summary:
+        parser.error("--large-excitation requires the prior amplitudes")
+    if not 0 <= args.return_fraction <= 1:
+        parser.error("--return-fraction must be between 0 and 1")
+    if not 0 < args.id14_inward_deg <= 20:
+        parser.error("the corrected ID 14 pilot accepts inward angles between 0 and 20 degrees")
     if args.arm and (not args.plan or input("Type TASK-SYSID with the unloaded hand clear: ") != "TASK-SYSID"):
         parser.error("arming cancelled")
     model, model_hash = load_hand_model(args.model)

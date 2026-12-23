@@ -63,11 +63,13 @@ def preparation(start, goal):
         yield first + np.clip(goal - first, -k, k)
 
 
-def predict_preparation(model, start, zero, scale, commands):
-    clearance = Clearance(model, zero, scale)
+def predict_preparation(model, start, zero, scale, commands, clearance=None):
+    if clearance is None:
+        clearance = Clearance(model, zero, scale)
     data = mj.MjData(model)
     q = (start-zero) * scale
     lower, upper = model.jnt_range.T.copy()
+    lower_clearance = clearance.preparation_margin(start)
     initial_outside = q < lower
     # The real idle pose was observed below these limits. Give the simulator room
     # to represent it, while checking the original recovery envelope separately.
@@ -76,7 +78,6 @@ def predict_preparation(model, start, zero, scale, commands):
     model.opt.timestep = 0.01
     data.qpos[:] = q
     entered = q >= lower
-    lower_clearance = clearance.preparation_margin(start)
     floor = lower_clearance
     minimum, velocity = 0.2, 0.0
     try:

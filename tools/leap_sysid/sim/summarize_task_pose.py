@@ -51,6 +51,12 @@ def summarize(path):
     freqs = np.asarray(design["frequencies_hz"])
     measured = np.asarray([[r["q"] for r in frame] for frame in rows])
     result["excitation_center_measured_ticks"] = np.median(measured[use], axis=0).tolist()
+    if pre.get("reversed_id14"):
+        thumb = pre["rows"][14]
+        twice_zero = thumb["q"] + thumb["motor_q"]
+        result["motor_id14"] = dict(start_ticks=thumb["motor_q"],
+                                    center_ticks=twice_zero - design["center_ticks"][14],
+                                    measured_center_ticks=twice_zero - result["excitation_center_measured_ticks"][14])
     result["excitation"] = {
         key: fit_amplitude(time[use] - start, np.asarray(values)[use], freqs)
         for key, values in (
@@ -59,6 +65,9 @@ def summarize(path):
             ("measured_ticks", measured),
         )
     }
+    measured_amplitude = np.asarray(result["excitation"]["measured_ticks"])
+    result["excitation_median_ticks"] = float(np.median(measured_amplitude))
+    result["excitation_axes_at_least_5_ticks"] = int(np.sum(measured_amplitude >= 5))
     return result
 
 
