@@ -15,6 +15,9 @@ from inspect_collisions import inspect, make_pairs
 from plan_collision_screen import closest, search
 from collision_model import load_hand_model
 import check_combined_stages
+import staged_sysid
+from test_zero_hold import Group
+from model_limits import RecoveryGuard, StrictGuard
 
 
 class CollisionScreenTest(unittest.TestCase):
@@ -82,6 +85,39 @@ class CollisionScreenTest(unittest.TestCase):
                                            "--out", str(Path(tmp) / "out.json")]):
                 with self.assertRaisesRegex(ValueError, "plan and collision model hashes differ"):
                     check_combined_stages.main()
+
+    def test_staged_collection_rechecks_measured_preparation_endpoint(self):
+        class ClearanceStub:
+            def require_clear(self, _, minimum=0.005):
+                return 0.01
+
+            def preparation_margin(self, _):
+                return 0.005
+
+        for match in (True, False):
+            with self.subTest(match=match):
+                bus = Group()
+                old = bus.scan()
+                start = np.asarray([row["q"] for row in old])
+                recovery = RecoveryGuard(old, start.tolist())
+                expected = start.copy()
+                expected[12] += 0 if match else 13
+                events = []
+                commands = [start] * 201
+                with (patch.object(staged_sysid.z, "clock", lambda: bus.t),
+                      patch.object(staged_sysid.time, "sleep", bus.sleep)):
+                    call = lambda: staged_sysid.collect(
+                        bus, old, start, commands, ClearanceStub(), recovery, events,
+                        (expected, StrictGuard(recovery.bounds)),
+                    )
+                    if match:
+                        call()
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "endpoint differs"):
+                            call()
+                self.assertEqual(sum(e["event"] == "hold" for e in events), 1608 if match else 1600)
+                self.assertTrue(events[-1]["restored"])
+                self.assertTrue(all(not row["torque"] for row in bus.rows))
 
 
 if __name__ == "__main__":

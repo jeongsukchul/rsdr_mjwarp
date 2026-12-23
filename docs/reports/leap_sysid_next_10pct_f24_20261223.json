@@ -1,0 +1,46 @@
+{
+  "start_ticks": [
+    1864,
+    1982,
+    1987,
+    2041,
+    1864,
+    2045,
+    2005,
+    2042,
+    1864,
+    2055,
+    1943,
+    2030,
+    1841,
+    4089,
+    1929,
+    2052
+  ],
+  "transition_seconds": 60,
+  "excitation_seconds": 74.7,
+  "minimum_clearance_m": {
+    "measured_model_m": 0.006107737250342834,
+    "applied_goal_m": 0.005755227709321274
+  },
+  "peak_speed_raw_equivalent": 25.62180097574034,
+  "joint_limit_violation_counts": {},
+  "first_failure": {
+    "time_s": 63.71,
+    "outside_ids": [],
+    "speed_raw_equivalent": 20.466298851088215,
+    "measured_model_clearance_m": 0.011399872265296504,
+    "measured_pair": [
+      "if_bs_collision_1",
+      "mf_bs_collision_1"
+    ],
+    "applied_goal_clearance_m": 0.011399872159113193,
+    "applied_pair": [
+      "if_bs_collision_1",
+      "mf_bs_collision_1"
+    ]
+  },
+  "input_rank": 16,
+  "warnings": 0,
+  "passes": false
+}

@@ -72,14 +72,26 @@ def search(model, pairs, span_fraction, seed, trials, margin):
     return None
 
 
+def candidate_target(t, amp, harmonics, phase, anchor, base_hz):
+    """Command at time t, with two-second ramps and one unattenuated base cycle."""
+    excitation_duration = 1 / base_hz + 4.0
+    if t < 2.0:
+        return anchor * (t / 2.0)
+    if t <= 2.0 + excitation_duration:
+        elapsed = t - 2.0
+        fade = min(1.0, elapsed / 2.0, (excitation_duration - elapsed) / 2.0)
+        return anchor + amp * max(0.0, fade) * np.sin(
+            2 * math.pi * base_hz * harmonics * elapsed + phase)
+    return anchor * max(0.0, (excitation_duration + 4.0 - t) / 2.0)
+
+
 def simulate(model, pairs, amp, harmonics, phase, anchor, base_hz, margin, velocity_stop_raw):
     """Replay the command envelope using the model's original PD actuators."""
     data, target_data = mj.MjData(model), mj.MjData(model)
     model.opt.timestep = 0.01
     dt = model.opt.timestep
     # Two-second zero/anchor transitions and a faded full base cycle.
-    excitation_duration = 1 / base_hz + 4.0
-    duration = excitation_duration + 4.0
+    duration = 1 / base_hz + 8.0
     steps = int(math.ceil(duration / dt))
     min_cmd = min_sim = 0.2
     cmd_pair = sim_pair = None
@@ -91,15 +103,7 @@ def simulate(model, pairs, amp, harmonics, phase, anchor, base_hz, margin, veloc
     for step in range(steps + 1):
         t = min(duration, step * dt)
         if step % 10 == 0:
-            if t < 2.0:
-                target = anchor * (t / 2.0)
-            elif t <= 2.0 + excitation_duration:
-                elapsed = t - 2.0
-                fade = min(1.0, elapsed / 2.0, (excitation_duration - elapsed) / 2.0)
-                target = anchor + amp * max(0.0, fade) * np.sin(
-                    2 * math.pi * base_hz * harmonics * elapsed + phase)
-            else:
-                target = anchor * max(0.0, (duration - t) / 2.0)
+            target = candidate_target(t, amp, harmonics, phase, anchor, base_hz)
             # The collector refreshes its 97-tick lead-limited target at 10 Hz.
             data.ctrl[:] = np.clip(target, data.qpos - 97 * math.tau / 4096,
                                    data.qpos + 97 * math.tau / 4096)
