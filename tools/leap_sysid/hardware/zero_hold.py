@@ -11,7 +11,7 @@ from pathlib import Path
 
 # Temporary RAM values, in Dynamixel register units. Not MuJoCo gain units.
 P_GAIN, I_GAIN, D_GAIN = 600, 0, 200
-GOAL_CURRENT_RAW = 200
+GOAL_CURRENT_RAW = 300
 PROFILE_ACCEL, PROFILE_SPEED = 2, 2
 BAUD = 4_000_000
 TURN = 4096
@@ -21,7 +21,7 @@ ZERO = tuple(0 if i == 13 else 2048 for i in range(16))
 @dataclass(frozen=True)
 class Limits:
     # Trial limits, not manufacturer ratings. Full limits always apply when torque can be enabled.
-    current_raw_exclusive: int = 200
+    current_raw_exclusive: int = 300
     velocity_raw: int = 8
     temp_c_exclusive: int = 38
     voltage_min_dV: int = 48
