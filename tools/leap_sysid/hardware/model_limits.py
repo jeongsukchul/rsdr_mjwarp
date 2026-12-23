@@ -58,3 +58,18 @@ class RecoveryGuard:
                         raise RuntimeError(f"ID {i} {stage} {key} outside model recovery envelope: {value}")
             if stage == "hold" and not low <= row["goal"] <= high:
                 raise RuntimeError(f"ID {i} {stage} goal outside model range")
+
+
+class StrictGuard:
+    """Stop when a sampled commanded, measured, or trajectory tick leaves the model."""
+
+    def __init__(self, bounds):
+        self.bounds = bounds
+
+    def observe(self, rows, targets):
+        if len(rows) != 16 or len(targets) != 16:
+            raise RuntimeError("incomplete model-limit frame")
+        for i, (row, target, (low, high)) in enumerate(zip(rows, targets, self.bounds, strict=True)):
+            for key, value in (("target", target), ("q", row["q"]), ("traj", row["traj"])):
+                if not low <= value <= high:
+                    raise RuntimeError(f"ID {i} {key} outside nominal model range: {value}")

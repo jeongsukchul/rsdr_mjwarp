@@ -1,6 +1,10 @@
 """Nominal joint-bound and guarded recovery tests; synthetic bus only."""
 
 import unittest
+import json
+import sys
+import tempfile
+from pathlib import Path
 from unittest.mock import patch
 
 import model_limits as m
@@ -61,6 +65,17 @@ class ModelRecoveryTest(unittest.TestCase):
         self.assertEqual(events[0]["model_recovery"]["outside"], [0, 4, 12])
         self.assertTrue(events[-1]["restored"])
         self.assertTrue(all(not r["torque"] for r in b.rows))
+
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from analyze_model_recovery import analyze
+        with tempfile.TemporaryDirectory() as tmp:
+            recovery = Path(tmp) / "recovery.jsonl"
+            readback = Path(tmp) / "readback.jsonl"
+            recovery.write_text("".join(json.dumps(x) + "\n" for x in events + [{"event": "complete"}]))
+            readback.write_text(json.dumps({"event": "sample", "rows": b.scan()}) + "\n"
+                                + json.dumps({"event": "end"}) + "\n")
+            report = analyze(recovery, readback)
+            self.assertEqual([x["id"] for x in report["live_outside"]], [0, 4, 12])
 
         b, events = outside_group(), []
         def fail(addr, values):

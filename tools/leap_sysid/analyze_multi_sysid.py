@@ -40,6 +40,13 @@ def analyze(path, allow_partial=False):
             or any(r["goal"] != s["target"][i] for s in samples
                    for i, r in enumerate(s["rows"]))):
         raise ValueError("Command or sample sequence mismatch")
+    if pre.get("coverage") == 0.5:
+        bounds = np.asarray(pre["bounds_ticks"], dtype=float)
+        if (bounds.shape != (16, 2) or np.any(q < bounds[:, 0])
+                or np.any(q > bounds[:, 1]) or np.any(traj < bounds[:, 0])
+                or np.any(traj > bounds[:, 1]) or np.any(cmd < bounds[:, 0])
+                or np.any(cmd > bounds[:, 1])):
+            raise ValueError("Recorded sample outside nominal model bounds")
 
     # One-step state prediction diagnostic, evaluated on a later time segment.
     x = np.column_stack((q[:-1]-center, cmd[:-1]-center, np.ones(len(q)-1)))
@@ -54,6 +61,7 @@ def analyze(path, allow_partial=False):
               "failed_frame_read_ms": (all_samples[len(samples)].get("read_ms")
                                        if len(samples) < len(all_samples) else None),
               "amplitudes_ticks": pre.get("amplitudes_ticks", [pre["amplitude"]]*16),
+              "recording_hz": pre["hz"], "guard_hz": pre.get("guard_hz", pre["hz"]),
               "duration_seconds": samples[-1]["t"]-samples[0]["t"],
               "max_read_ms": max(s["read_ms"] for s in samples),
               "max_sample_gap_ms": max((b["t"]-a["t"])*1000
@@ -76,6 +84,14 @@ def analyze(path, allow_partial=False):
               "peak_abs_position_offset_ticks": np.max(np.abs(q-center), axis=0).tolist(),
               "peak_temperature_c": max(r["temp"] for s in samples for r in s["rows"]),
               "model": None, "regularized_diagnostic": None}
+    if pre.get("coverage") == 0.5:
+        middle = np.asarray(pre["central_50_ticks"], dtype=float)
+        low = np.maximum(np.min(q, axis=0), middle[:, 0])
+        high = np.minimum(np.max(q, axis=0), middle[:, 1])
+        result["observed_position_span_fraction_of_model"] = (
+            (np.max(q, axis=0)-np.min(q, axis=0)) / (bounds[:, 1]-bounds[:, 0])).tolist()
+        result["observed_middle_span_fraction_of_model"] = (
+            np.maximum(0, high-low) / (bounds[:, 1]-bounds[:, 0])).tolist()
     epoch_steps = pre["epoch_steps"]
     hz = pre["hz"]
     if epoch_steps >= hz:
@@ -141,7 +157,9 @@ def analyze(path, allow_partial=False):
             "mean_heldout_rmse_ticks": float(np.mean(ridge_rmse)),
             "coefficients": weights.tolist()}
         result["multi_step_diagnostic"] = {}
-        for horizon in (8, 40):
+        horizons = (round(0.1*hz), round(0.5*hz))
+        result["prediction_horizons_seconds"] = {str(h): h/hz for h in horizons}
+        for horizon in horizons:
             errors = {"persistence": [], "linear": [], "ridge_delta": []}
             for t in range(split, len(q)-horizon):
                 initial = q[t]-center

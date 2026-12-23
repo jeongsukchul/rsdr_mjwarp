@@ -1,0 +1,97 @@
+"""Synthetic lifecycle tests for model-bounded coverage; no device access."""
+
+import unittest
+import json
+import sys
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+
+import model_coverage_plan as p
+import model_coverage_sysid as c
+from model_limits import StrictGuard
+import zero_hold as z
+from test_zero_hold import Group
+from test_model_limits import outside_group
+
+
+class CoverageSysIDTest(unittest.TestCase):
+    def test_plan_command_bounds_and_dwell(self):
+        d = p.plan(Group().rows)
+        offsets = c.build_offsets(d)
+        self.assertEqual(len(offsets), 2880 * 10)
+        for step, row in enumerate(offsets):
+            for i, offset in enumerate(row):
+                target = d["reference_ticks"][i] + offset
+                low, high = d["bounds_ticks"][i]
+                self.assertTrue(low <= target <= high)
+                if step:
+                    self.assertLessEqual(abs(offset-offsets[step-1][i]), 1)
+        for epoch, target in enumerate(d["epoch_targets"]):
+            last = offsets[(epoch+1)*1200-1]
+            self.assertEqual([c+v for c, v in zip(d["reference_ticks"], last)], target)
+            self.assertTrue(all(row == last for row in offsets[(epoch+1)*1200-20:(epoch+1)*1200]))
+
+    def test_strict_guard_rejects_position_trajectory_and_target(self):
+        rows = Group().scan()
+        d = p.plan(rows)
+        guard = StrictGuard(d["bounds_ticks"])
+        targets = d["reference_ticks"].copy()
+        guard.observe(rows, targets)
+        for key in ("q", "traj", "target"):
+            candidate = [r.copy() for r in rows]
+            goal = targets.copy()
+            if key == "target":
+                goal[0] = d["bounds_ticks"][0][0] - 1
+            else:
+                candidate[0][key] = d["bounds_ticks"][0][0] - 1
+            with self.assertRaisesRegex(RuntimeError, f"ID 0 {key} outside"):
+                guard.observe(candidate, goal)
+
+    def test_full_mock_run_and_limit_failure_both_disarm(self):
+        bus, events = Group(), []
+        with patch.object(z, "clock", lambda: bus.t), patch.object(z.time, "sleep", bus.sleep):
+            c.run(bus, events)
+        self.assertEqual(len([x for x in events if x["event"] == "hold"]), 28800)
+        self.assertEqual(len([x for x in events if x["event"] == "recovery"]), 1601)
+        self.assertTrue(events[-1]["restored"])
+        self.assertTrue(all(not row["torque"] for row in bus.rows))
+
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from analyze_multi_sysid import analyze
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "coverage.jsonl"
+            events.append({"event": "complete"})
+            path.write_text("".join(json.dumps(event) + "\n" for event in events))
+            report = analyze(path)
+            self.assertEqual(report["samples"], 28800)
+            self.assertEqual(report["recording_hz"], 10)
+            self.assertEqual(report["guard_hz"], 80)
+            self.assertEqual(len(report["observed_middle_span_fraction_of_model"]), 16)
+
+        bus, events, writes = Group(), [], []
+        def fail(addr, values):
+            if addr == 116:
+                writes.append(values)
+                if len(writes) == 2:
+                    bus.rows[0]["q"] = 1843
+        bus.inject = fail
+        with patch.object(z, "clock", lambda: bus.t), patch.object(z.time, "sleep", bus.sleep):
+            with self.assertRaisesRegex(RuntimeError, "ID 0 q outside"):
+                c.run(bus, events)
+        self.assertTrue(events[-1]["restored"])
+        self.assertTrue(all(not row["torque"] for row in bus.rows))
+
+    def test_no_coverage_if_recovery_does_not_enter_model(self):
+        bus, events = outside_group(), []
+        with patch.object(z, "clock", lambda: bus.t), patch.object(z.time, "sleep", bus.sleep):
+            with self.assertRaisesRegex(RuntimeError, "ID 0 q outside"):
+                c.run(bus, events)
+        self.assertEqual(len([x for x in events if x["event"] == "hold"]), 0)
+        self.assertEqual(sum(item[0] == 116 for item in bus.writes), 1)
+        self.assertTrue(events[-1]["restored"])
+        self.assertTrue(all(not row["torque"] for row in bus.rows))
+
+
+if __name__ == "__main__":
+    unittest.main()
