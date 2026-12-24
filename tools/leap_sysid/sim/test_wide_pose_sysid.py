@@ -11,6 +11,32 @@ from test_zero_hold import Group
 
 
 class TestWide(unittest.TestCase):
+    def test_policy_replay_envelope_and_independent_trials(self):
+        from plan_s14 import select
+
+        rng = np.random.default_rng(130)
+        replay = {"method": "s14", "hz": 20, "windows": []}
+        for seed in range(3):
+            x = rng.integers(-3, 4, size=(500, 1, 16))
+            _, offsets, ref = select(x * wide.SCALE, np.ones(1, dtype=bool))
+            np.testing.assert_array_equal(offsets[20:-20] + ref, x[30:470, 0])
+            replay["windows"].append(dict(seed=seed, world=0, weights_sha="fixed",
+                                          waveform_sha=str(seed), ref_ticks=ref.tolist(),
+                                          offsets=offsets.tolist()))
+        plan, info = wide.build(wide.ANCHOR, wide.ANCHOR, 150, replay=replay)
+        self.assertEqual(info["waveform"], "s14_replay")
+        self.assertLessEqual(abs(np.diff(plan, axis=0)).max(), 7)
+        offsets = replay["windows"][-1]["offsets"]
+        for value in (8 + offsets[39][1], 151, -151, 2**35):
+            old = offsets[40][1]
+            offsets[40][1] = value
+            with self.assertRaises(RuntimeError):
+                list(wide.s14_blocks(replay))
+            offsets[40][1] = old
+        replay["windows"][2]["offsets"] = replay["windows"][0]["offsets"]
+        with self.assertRaisesRegex(RuntimeError, "duplicate"):
+            list(wide.s14_blocks(replay))
+
     def test_signs_at_bus_boundary(self):
         bus = object.__new__(wide.ReversedThumbBus)
         raw = {"q": 1900, "goal": 1800, "traj": 1810, "v": 3, "gv": -5, "cur": 10}
