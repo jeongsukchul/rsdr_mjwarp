@@ -3,7 +3,9 @@
 import argparse
 import json
 import math
+import os
 import signal
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 
@@ -255,12 +257,30 @@ def live_guard(info):
     return guard
 
 
+@contextmanager
+def loop_priority(requested):
+    """Change only the controller thread, after simulation and before bus setup."""
+    if not requested:
+        yield
+        return
+    policy = os.sched_getscheduler(0)
+    param = os.sched_getparam(0)
+    try:
+        os.sched_setscheduler(0, os.SCHED_RR, os.sched_param(1))
+        yield
+    finally:
+        os.sched_setscheduler(0, policy, param)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", required=True)
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--arm-once", action="store_true")
+    parser.add_argument(
+        "--rr-loop", action="store_true", help="Use Linux SCHED_RR priority 1 during acquisition"
+    )
     args = parser.parse_args()
     model, h = load_hand_model(args.model)
     z.require(HZ == 80 and not (z.CHECKS.disabled() or z.FULL.disabled()), "missing checks")
@@ -298,21 +318,23 @@ def main():
             print("Screen passed", info["minimum_mm"], "mm,", info["duration_s"], "s", flush=True)
             if not args.arm_once:
                 return 0
-            rows = collect(
-                bus,
-                old,
-                start,
-                plan,
-                clearance,
-                recovery,
-                events,
-                transition,
-                command_hz=RATE,
-                command_source=live_guard(info),
-                max_goal_step=7,
-                check_passive_pose=lambda q: check_drift(start, q),
-                single_preflight=True,
-            )
+            events[0]["rr_loop"] = args.rr_loop
+            with loop_priority(args.rr_loop):
+                rows = collect(
+                    bus,
+                    old,
+                    start,
+                    plan,
+                    clearance,
+                    recovery,
+                    events,
+                    transition,
+                    command_hz=RATE,
+                    command_source=live_guard(info),
+                    max_goal_step=7,
+                    check_passive_pose=lambda q: check_drift(start, q),
+                    single_preflight=True,
+                )
             err = [int(rows[i]["q"] - start[i]) for i in range(12, 16)]
             z.require(
                 max(map(abs, err)) <= 12 and all(rows[i]["goal"] == start[i] for i in range(12, 16)),

@@ -32,12 +32,27 @@ class TestWide(unittest.TestCase):
         start[13] = 5117
         plan, info = wide.build(start, start)
         self.assertEqual(plan[-1, 13], 5117)
-        self.assertLessEqual(max(plan[info["aligned_frame"]:info["thumb_return_frame"], 13]), 5060)
-        idx = int(np.argmax(plan[info["aligned_frame"]:info["thumb_return_frame"], 13])) + info["aligned_frame"]
+        self.assertLessEqual(max(plan[info["aligned_frame"] : info["thumb_return_frame"], 13]), 5060)
+        idx = (
+            int(np.argmax(plan[info["aligned_frame"] : info["thumb_return_frame"], 13]))
+            + info["aligned_frame"]
+        )
         rows = [{"q": int(v), "cur": 0} for v in plan[idx]]
         rows[13]["q"] = 5061
         with self.assertRaisesRegex(RuntimeError, "axial range"):
-            wide.live_guard(info)(idx, rows, plan[idx-1], plan[idx], [])
+            wide.live_guard(info)(idx, rows, plan[idx - 1], plan[idx], [])
+
+    def test_priority_scope(self):
+        with (
+            patch.object(wide.os, "sched_getscheduler", return_value=wide.os.SCHED_OTHER),
+            patch.object(wide.os, "sched_getparam", return_value=wide.os.sched_param(0)),
+            patch.object(wide.os, "sched_setscheduler") as set_policy,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "end"):
+                with wide.loop_priority(True):
+                    set_policy.assert_called_with(0, wide.os.SCHED_RR, wide.os.sched_param(1))
+                    raise RuntimeError("end")
+            set_policy.assert_called_with(0, wide.os.SCHED_OTHER, wide.os.sched_param(0))
 
     def test_waves(self):
         for center, (block, _, _) in zip(wide.CENTERS, wide.excitation(), strict=True):
