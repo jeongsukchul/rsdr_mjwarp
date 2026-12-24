@@ -14,6 +14,9 @@ P_GAIN, I_GAIN, D_GAIN = 600, 0, 200
 GOAL_CURRENT_RAW = 500
 PROFILE_ACCEL, PROFILE_SPEED = 2, 2
 BAUD = 4_000_000
+# One 16-axis reply train took about 7 ms at 4 Mbps (USB latency 1 ms).
+# Only separate the emergency OFF reassertion, never delay the first OFF.
+OFF_RESYNC_S = 0.010
 TURN = 4096
 ZERO = tuple(0 if i == 13 else 2048 for i in range(16))
 
@@ -110,6 +113,8 @@ def zero(axis, q):
 
 
 class Bus:
+    _incomplete_group = False
+
     def __init__(self, port, axis):
         from dynamixel_sdk import PacketHandler, PortHandler
 
@@ -134,16 +139,56 @@ class Bus:
     def sample(self, axis):
         return self.decode(self.read(axis, 64, 83))
 
-    def sync_rows(self):
+    def _sync_read(self, size):
+        # Keep the SDK's CRC and byte unstuffing. readRx discards the failed
+        # frame and can silently skip IDs, losing evidence after an abort.
         order = list(reversed(range(16)))
-        rc = self.h.syncReadTx(self.p, 64, 83, order, len(order), False)
+        start = clock()
+        self._incomplete_group = True
+        rc = self.h.syncReadTx(self.p, 64, size, order, len(order), False)
         require(rc == 0, ("sync read tx", rc))
         rows = [None] * 16
         for axis in order:
-            data, rc, err = self.h.readRx(self.p, axis, 83)
-            require(rc == err == 0 and len(data) == 83, ("sync read", axis, rc, err))
-            rows[axis] = self.decode(bytes(data))
+            packet, rc = self.h.rxPacket(self.p, False)
+            received = len(packet)
+            ident = packet[4] if received >= 5 else None
+            declared = 7 + packet[5] + 256 * packet[6] if received >= 7 else None
+            # After unstuffing the SDK updates LENGTH but may retain trailing bytes.
+            if (rc or ident != axis or declared != size + 11 or received < size + 11
+                    or packet[7] != 0x55 or packet[8] != 0):
+                expired = getattr(self.p, "packet_timeout", None) == 0
+                kind = "sdk_error"
+                if rc == -3001:
+                    kind = "empty_timeout"
+                elif rc == -3002:
+                    kind = "corrupt"
+                    if expired and received:
+                        kind = "partial_timeout"
+                    elif received >= 11 and declared == received:
+                        kind = "crc_mismatch"
+                elif rc == 0:
+                    kind = "unexpected_id" if ident != axis else "invalid_status"
+                detail = dict(kind=kind, expected_id=axis, header_id=ident, rc=rc,
+                              status=packet[8] if not rc and received >= 9 else None,
+                              packet_bytes=received, declared_bytes=declared,
+                              requested_bytes=size, group_ms=(clock() - start) * 1000)
+                raise RuntimeError(("sync read", detail))
+            rows[axis] = bytes(packet[9:9 + size])
+        self._incomplete_group = False
         return rows
+
+    def sync_rows(self):
+        return [self.decode(data) for data in self._sync_read(83)]
+
+    def resync_off(self, events):
+        # The immediate broadcast may overlap late replies. Reassert OFF after
+        # the train and require a distinct, short response before full readback.
+        # A stale 83-byte position/status reply cannot confirm torque OFF.
+        if self._incomplete_group:
+            time.sleep(OFF_RESYNC_S)
+            self.sync_set(64, 1, [0] * 16)
+            events.append({"event": "off_reasserted", "delay_s": OFF_RESYNC_S})
+            require(self._sync_read(1) == [bytes(1)] * 16, "partial OFF after RX fault")
 
     def set_one(self, axis, a, n, value):
         data = value.to_bytes(n, "little", signed=a == 116)
@@ -503,6 +548,8 @@ def shutdown_all(bus, old, events):
             if isinstance(bus, Bus):
                 bus.prepare_off()
             bus.sync_set(64, 1, [0] * 16)
+            if isinstance(bus, Bus):
+                bus.resync_off(events)
             rows = bus.sync_rows()
             require(
                 len(rows) == 16 and all(r["torque"] == 0 for r in rows), "partial OFF"

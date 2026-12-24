@@ -6,6 +6,11 @@ from unittest.mock import patch
 import zero_hold as z
 
 
+def status(axis, data):
+    # Mock the SDK output after CRC validation.
+    return [255, 255, 253, 0, axis, len(data) + 4, 0, 85, 0, *data, 0, 0], 0
+
+
 class Fake:
     axis = 3
 
@@ -424,15 +429,63 @@ class TestGroup(unittest.TestCase):
                 positions[i],
             )
         bus.h.syncReadTx.return_value = 0
-        bus.h.readRx.side_effect = lambda p, i, n: (
-            [0] * 68 + list(positions[i].to_bytes(4, "little", signed=True)) + [0] * 11,
-            0,
-            0,
-        )
+        bus.h.rxPacket.side_effect = [
+            status(i, bytes(68) + positions[i].to_bytes(4, "little", signed=True) + bytes(11))
+            for i in reversed(range(16))
+        ]
         self.assertEqual([r["q"] for r in bus.sync_rows()], positions)
-        bus.h.readRx.side_effect = lambda p, i, n: ([], -3001, 0)
-        with self.assertRaisesRegex(RuntimeError, "sync read"):
-            bus.sync_rows()
+        pkt, _ = status(15, bytes(83))
+        for kind, response, timeout in (
+            ("empty_timeout", ([], -3001), 0),
+            ("partial_timeout", (pkt[:42], -3002), 0),
+            ("crc_mismatch", (pkt, -3002), 37.76),
+            ("unexpected_id", status(14, bytes(83)), 37.76),
+            ("invalid_status", status(15, bytes(82)), 37.76),
+        ):
+            bus.p.packet_timeout = timeout
+            bus.h.rxPacket.side_effect = [response]
+            with self.assertRaisesRegex(RuntimeError, kind):
+                bus.sync_rows()
+            self.assertTrue(bus._incomplete_group)
+
+    def test_interrupted_read_requires_fresh_off_and_no_restore_if_stale(self):
+        from unittest.mock import Mock
+
+        bus = z.Bus.__new__(z.Bus)
+        bus.p = Mock()
+        bus.h = Mock()
+        bus.h.syncReadTx.return_value = 0
+        bus.h.rxPacket.return_value = status(15, bytes(83))
+        bus._incomplete_group = True
+        trace = []
+        bus.sync_set = lambda a, n, v: trace.append((a, n, v))
+        with patch.object(z.time, "sleep", side_effect=trace.append):
+            with self.assertRaisesRegex(RuntimeError, "OFF unverified"):
+                z.shutdown_all(bus, [], [])
+        off = (64, 1, [0] * 16)
+        self.assertEqual(trace, [off, z.OFF_RESYNC_S, off] * z.STOP.off_attempts)
+
+    def test_off_resync_only_after_interrupted_group(self):
+        from unittest.mock import Mock
+
+        bus = z.Bus.__new__(z.Bus)
+        bus.p = Mock()
+        bus.h = Mock()
+        bus.h.syncReadTx.return_value = 0
+        bus.sync_set = Mock()
+        with patch.object(z.time, "sleep") as delay:
+            bus.resync_off([])
+            delay.assert_not_called()
+            bus._incomplete_group = True
+            bus.h.rxPacket.side_effect = [status(i, [0]) for i in reversed(range(16))]
+            bus.resync_off([])
+            delay.assert_called_once_with(z.OFF_RESYNC_S)
+            bus.sync_set.assert_called_once_with(64, 1, [0] * 16)
+            self.assertFalse(bus._incomplete_group)
+            bus._incomplete_group = True
+            bus.h.rxPacket.side_effect = [status(i, [int(i == 8)]) for i in reversed(range(16))]
+            with self.assertRaisesRegex(RuntimeError, "partial OFF"):
+                bus.resync_off([])
 
     def test_signed_pwm_and_velocity_trajectory_decode(self):
         raw = bytearray(83)
