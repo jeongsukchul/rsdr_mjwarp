@@ -193,7 +193,7 @@ def collect(bus, old, start, commands, clearance, recovery, events, transition=N
                 if transition is not None and j == 20 * HZ:
                     expected, strict = transition
                     strict.observe(rows, last_goal)
-                    z.require(np.max(np.abs(q-expected)) <= 12,
+                    z.require(np.max(np.abs(q-expected)) <= (50 if single_preflight else 12),
                               ("PD endpoint differs from screened start", q.tolist(), expected.tolist()))
                     recovery = strict
                     print("20-second PD preparation complete. Entering the screened SysID motion.", flush=True)

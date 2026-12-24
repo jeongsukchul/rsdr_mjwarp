@@ -208,7 +208,7 @@ def band_component(values, interpolation):
     return sosfiltfilt(sos, uniform, axis=-2)
 
 
-def calibrate(sim, model, train, inputs, band=None, band_weight=0, warm_start=None, capture_weights=None):
+def calibrate(sim, model, train, inputs, band=None, band_weight=0, warm_start=None, capture_weights=None, *, freeze_bias=False):
     initial = get_parameters(model)
     # Retain armature, effort limits, link inertias and gravity. A small per-axis
     # torque bias absorbs static assembly/gravity discrepancies around this pose.
@@ -234,7 +234,7 @@ def calibrate(sim, model, train, inputs, band=None, band_weight=0, warm_start=No
     best_loss = baseline.copy() if warm_start is None else score(best[None])[0]
     history = []
     for fraction in (1.0, 0.65, 0.40, 0.23, 0.13, 0.075):
-        for index in (3, 0, 2, 1):
+        for index in ((0, 2, 1) if freeze_bias else (3, 0, 2, 1)):
             pop = np.repeat(best[None], 3, axis=0)
             pop[1:, index] += unit[index] * fraction * np.array([-1, 1])[:, None]
             pop[:, index] = np.clip(pop[:, index], limits[index, 0], limits[index, 1])

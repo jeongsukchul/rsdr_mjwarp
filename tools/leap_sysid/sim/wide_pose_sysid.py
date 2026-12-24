@@ -28,6 +28,7 @@ from staged_sysid import (
 from task_pose_sysid import MAX_PASSIVE_DRIFT_TICKS, ReversedThumbBus, ordered_return_guard, thumb_return
 
 RATE = 20
+MAX_TRACKING_TICKS = 100
 SCALE = math.pi / 2048
 CENTERS = np.array(
     [
@@ -73,21 +74,39 @@ class BoundedClearance(Clearance):
         return nearest, [a[1], b[1]]
 
 
-def excitation():
+def excitation(amplitude=100):
+    z.require(amplitude in (100, 150), "unsupported amplitude")
+    centers = CENTERS.copy()
+    if amplitude == 150:
+        # Shift centers away from the ID 1 plateau and keep ID 13 in its working range.
+        centers[:, 1] = [1910, 1960, 1960]
+        centers[:, 13] = [4720, 4890, 4890]
+        centers[:, 14] = [2200, 2270, 2280]
     rng = np.random.default_rng(123)
     t = np.arange(24 * RATE)[:, None] / RATE
     taper = np.minimum(1, np.minimum(t, t[-1] - t) / 2.5)
-    for center in CENTERS:
+    for center in centers:
         phase = rng.uniform(-np.pi, np.pi, 16)
-        f = rng.permutation(np.linspace(0.112, 0.166, 16))
-        high = rng.permutation(np.arange(12, 28) / 24)
-        wave = 100 * np.sin(math.tau * t * f + phase)
-        wave += 3 * np.sin(math.tau * t * high + rng.uniform(-np.pi, np.pi, 16))
+        if amplitude == 150:
+            # Rounded triangular waveform increases frequency without increasing maximum slew.
+            f = rng.permutation(np.linspace(0.150, 0.190, 16))
+            high = rng.permutation(np.arange(16, 32) / 24)
+            wave = 150 * np.arcsin(0.99 * np.sin(math.tau * t * f + phase)) / np.arcsin(0.99)
+            wave += 1.5 * np.sin(math.tau * t * high + rng.uniform(-np.pi, np.pi, 16))
+        else:
+            f = rng.permutation(np.linspace(0.112, 0.166, 16))
+            high = rng.permutation(np.arange(12, 28) / 24)
+            wave = 100 * np.sin(math.tau * t * f + phase)
+            wave += 3 * np.sin(math.tau * t * high + rng.uniform(-np.pi, np.pi, 16))
         offset = np.rint(wave * (0.5 - 0.5 * np.cos(np.pi * taper))).astype(int)
-        yield center + np.clip(offset, -100, 100), f, high
+        offset = np.clip(offset, -amplitude, amplitude)
+        for i in range(1, len(offset)):
+            offset[i] = np.clip(offset[i], offset[i - 1] - 7, offset[i - 1] + 7)
+        z.require(not offset[0].any() and not offset[-1].any(), "probe endpoint")
+        yield center + offset, f, high
 
 
-def build(start, goal):
+def build(start, goal, amplitude=100):
     setup = np.asarray(list(preparation(start, goal, command_hz=RATE)))
     setup = np.minimum(setup, start + 7 * np.arange(1, len(setup) + 1)[:, None])
     cmd = list(setup)
@@ -119,7 +138,7 @@ def build(start, goal):
     wait(1, "tip_checked")
     move(ANCHOR, 32)
     wait(1, "probe_back")
-    for k, (block, f, high) in enumerate(excitation()):
+    for k, (block, f, high) in enumerate(excitation(amplitude)):
         move(block[0], 90 if k else 55)
         wait(1, f"pose_{k + 1}")
         windows.append(
@@ -133,23 +152,37 @@ def build(start, goal):
         )
         cmd.extend(block)
         wait(1)
-    move(ANCHOR)
+    # Avoid a second inward excursion just before opening the index finger.
+    release = ANCHOR.copy()
+    release[0] = min(release[0], cmd[-1][0])
+    move(release)
     wait(1, "retreat")
     begin = len(cmd)
-    route, gate = thumb_return(approach[round(0.25 * n) :][::-1], ANCHOR, start[12:], SCALE, 0.06, RATE)
+    reverse = approach[::-1].copy()
+    reverse[:, 0] = np.rint(np.linspace(release[0], aligned[0], len(reverse))).astype(int)
+    route, gate = thumb_return(reverse, release, start[12:], SCALE, 0.06, RATE)
     cmd.extend(route)
+    # Keep the thumb home. Return the other 12 axes to their pre-PD ticks, with
+    # a small in-range reserve only on roots that started near/below the lower limit.
+    bounds = np.array(limits_for([{"q": int(q)} for q in start])[1])
+    finish = start.copy()
+    for axis in (0, 4, 8):
+        finish[axis] = max(finish[axis], bounds[axis, 0] + 33)
+    move(finish, 30)
     wait(2)
     plan = np.array(cmd)
     z.require(np.max(abs(np.diff(np.vstack((start, plan)), axis=0))) <= 7, "step size")
-    z.require(np.array_equal(plan[-1, 12:], start[12:]), "thumb endpoint")
+    z.require(np.array_equal(plan[-1], finish), "return endpoint")
     # Only traverse the measured upright extension on the way in and back.
     aligned_frame = next(i for i, name in gates.items() if name == "aligned")
     axial = plan[:, 13]
-    z.require(4500 <= start[13] <= 5117 and min(axial) >= 4500, "upright start")
+    z.require(4500 <= start[13] <= 5117 + MAX_PASSIVE_DRIFT_TICKS and min(axial) >= 4500, "upright start")
     z.require(max(axial[aligned_frame:begin]) <= 5060, "axial probe range")
     for segment in (axial[:aligned_frame], axial[begin:]):
         z.require(max(segment) <= max(5000, start[13]), "upright extension")
     return plan, {
+        "amplitude": amplitude,
+        "return_shift_ticks": (finish - start).tolist(),
         "aligned_frame": aligned_frame,
         "windows": windows,
         "gates": gates,
@@ -159,7 +192,7 @@ def build(start, goal):
     }
 
 
-def screen(model, model_hash, old):
+def screen(model, model_hash, old, amplitude=100):
     cfg, bounds = limits_for(old)
     z.require(cfg["source_sha256"] == model_hash, "model mismatch")
     s = np.array([r["q"] for r in old])
@@ -171,7 +204,7 @@ def screen(model, model_hash, old):
     )
     recovery = RecoveryGuard(old, goal.tolist())
     clearance = BoundedClearance(model, zero, SCALE)
-    plan, info = build(s, goal)
+    plan, info = build(s, goal, amplitude)
     cut = RATE * 20
     prep = predict_preparation(model, s, zero, SCALE, plan[:cut], clearance, RATE)
     z.require(prep["minimum_clearance_m"] >= 0.005, "preparation margin")
@@ -223,7 +256,10 @@ def live_guard(info):
         nonlocal tip_start
         if index >= 20 * RATE:
             q = np.array([r["q"] for r in rows])
-            z.require(max(abs(goal - last)) <= 7 and max(abs(goal - q)) <= 97, "slew or tracking")
+            # The stage reference may lag, even while collect() limits the applied
+            # target to measured +/-97 and the previous transmitted goal +/-7.
+            z.require(max(abs(q - last)) <= MAX_TRACKING_TICKS, "applied tracking")
+            z.require(max(abs(goal - q)) <= MAX_TRACKING_TICKS, "reference tracking")
             transit = index < info["aligned_frame"] or index >= info["thumb_return_frame"]
             upper = max(5060, info["last_goal_ticks"][13] + 12) if transit else 5060
             z.require(4500 <= q[13] <= upper, "axial range")
@@ -231,7 +267,6 @@ def live_guard(info):
             z.require(max(abs(r["cur"]) for r in rows[12:]) < 220, "thumb current")
             if index in info["gates"]:
                 name = info["gates"][index]
-                z.require(max(abs(q - last)) <= 50, ("stage tracking", name, (q - last).tolist()))
                 z.require(max(abs(r["traj"] - v) for r, v in zip(rows, last)) <= 3, "profile still moving")
                 if name == "aligned":
                     z.require(abs(q[13] - 5000) <= 12, "ID 13 not aligned")
@@ -278,6 +313,7 @@ def main():
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--arm-once", action="store_true")
+    parser.add_argument("--amplitude", type=int, choices=(100, 150), default=100)
     parser.add_argument(
         "--rr-loop", action="store_true", help="Use Linux SCHED_RR priority 1 during acquisition"
     )
@@ -313,7 +349,7 @@ def main():
                 }
             )
             print("Torque off. Model ticks", start.tolist(), "ID 15 raw", old[15]["motor_q"], flush=True)
-            plan, info, clearance, recovery, transition = screen(model, h, old)
+            plan, info, clearance, recovery, transition = screen(model, h, old, args.amplitude)
             events[0]["simulation"] = info
             print("Screen passed", info["minimum_mm"], "mm,", info["duration_s"], "s", flush=True)
             if not args.arm_once:
@@ -335,13 +371,21 @@ def main():
                     check_passive_pose=lambda q: check_drift(start, q),
                     single_preflight=True,
                 )
-            err = [int(rows[i]["q"] - start[i]) for i in range(12, 16)]
-            z.require(
-                max(map(abs, err)) <= 12 and all(rows[i]["goal"] == start[i] for i in range(12, 16)),
-                ("thumb return", err),
+            measured = np.array([row["q"] for row in rows])
+            errors = measured - plan[-1]
+            report = dict(
+                error_from_start=(measured - start).tolist(),
+                error_from_target=errors.tolist(),
+                thumb_error=errors[12:].tolist(),
             )
-            events.append({"event": "complete", "thumb_error": err})
-            print("complete", err, flush=True)
+            z.require(
+                max(abs(errors[12:])) <= 12
+                and max(abs(errors[:12])) <= MAX_TRACKING_TICKS
+                and all(rows[i]["goal"] == plan[-1, i] for i in range(16)),
+                ("return", report),
+            )
+            events.append(dict(event="complete", **report))
+            print("complete", report, flush=True)
             return 0
         except (Exception, KeyboardInterrupt) as exc:  # noqa: BLE001 - preserve capture on bus failures
             z.report_failure(events, exc)

@@ -29,9 +29,9 @@ class TestWide(unittest.TestCase):
 
     def test_upright_extension_is_only_for_entry_and_return(self):
         start = wide.ANCHOR.copy()
-        start[13] = 5117
+        start[13] = 5163
         plan, info = wide.build(start, start)
-        self.assertEqual(plan[-1, 13], 5117)
+        self.assertEqual(plan[-1, 13], 5163)
         self.assertLessEqual(max(plan[info["aligned_frame"] : info["thumb_return_frame"], 13]), 5060)
         idx = (
             int(np.argmax(plan[info["aligned_frame"] : info["thumb_return_frame"], 13]))
@@ -41,6 +41,46 @@ class TestWide(unittest.TestCase):
         rows[13]["q"] = 5061
         with self.assertRaisesRegex(RuntimeError, "axial range"):
             wide.live_guard(info)(idx, rows, plan[idx - 1], plan[idx], [])
+
+    def test_full_finger_return_and_safe_root_positions(self):
+        start = np.array(
+            [1840, 1908, 1989, 2506, 1822, 2140, 1842, 2387, 1844, 2153, 1766, 2536, 3076, 4997, 2105, 1935]
+        )
+        goal = start.copy()
+        goal[[0, 4, 8]] = 1877
+        for amplitude in (100, 150):
+            plan, info = wide.build(start, goal, amplitude)
+            np.testing.assert_array_equal(plan[-1], goal)
+            self.assertLessEqual(abs(np.diff(plan, axis=0)).max(), 7)
+            self.assertTrue(np.all(plan[info["id12_return_frame"] :, 13] == start[13]))
+            for w in info["windows"]:
+                wave = plan[w["begin"] : w["end"]] - w["center"]
+                self.assertLessEqual(abs(wave).max(), amplitude)
+                self.assertGreaterEqual(np.ptp(wave, axis=0).min(), 2 * amplitude - 10)
+                self.assertEqual(np.linalg.matrix_rank(wave), 16)
+                if amplitude == 150:
+                    self.assertLessEqual((wave[:, 1] + w["center"][1]).max(), 2110)
+        with self.assertRaises(RuntimeError):
+            wide.build(start, goal, 151)
+
+    def test_tracking_is_separate_from_applied_step_and_passive_drift(self):
+        start = wide.ANCHOR.copy()
+        start[0] = 2000
+        plan, info = wide.build(start, start, 150)
+        i = info["thumb_return_frame"]
+        self.assertTrue(np.all(np.diff(plan[i:, 0]) <= 0))
+        guard = wide.live_guard(info)
+        prev = plan[i - 1]
+        for lag in (51, 97, 100, 101):
+            rows = [dict(q=int(q), traj=int(q), cur=0, motor_q=4096 - int(q)) for q in prev]
+            rows[0]["q"] -= lag
+            if lag <= 100:
+                guard(i, rows, prev, plan[i], [])
+            else:
+                with self.assertRaisesRegex(RuntimeError, "tracking"):
+                    guard(i, rows, prev, plan[i], [])
+        with self.assertRaisesRegex(RuntimeError, "passive drift"):
+            wide.check_drift(start, start + 51)
 
     def test_priority_scope(self):
         with (
