@@ -7,7 +7,7 @@ import mujoco as mj
 import numpy as np
 from cmaes import CMA
 
-from fit_wide_pose import load_windows, sha
+from fit_wide_pose import load_windows, replay, sha
 from fit_staged_mujoco import Simulator, apply_parameters, get_parameters, load_hand_model, simulation_inputs
 
 
@@ -18,6 +18,19 @@ def fit(args):
     if original["source_sha256"] != digest or args.population < 4 or args.generations < 1:
         raise ValueError("invalid model or search budget")
     caps = load_windows(args.log, digest)[0][:2]
+    for extra in args.extra:
+        caps.extend(load_windows(extra, digest)[0][:2])
+    weights = [1 / len(caps)] * len(caps)
+    if args.policy_train:
+        # Balance the S14, swept SysID and H2 families independently of log count.
+        h2_weight = 1 / (3 if args.extra else 2)
+        weights = [h2_weight / 2] * 2
+        if args.extra:
+            weights.extend([h2_weight / (2 * len(args.extra))] * (2 * len(args.extra)))
+        caps.append(replay(args.policy_train, digest))
+        weights.append(h2_weight)
+    if len({(c.sha256, c.name) for c in caps}) != len(caps):
+        raise ValueError("duplicate capture")
     profile = original["firmware_fit"]
     inputs = [simulation_inputs(model, c, profile)[1]["measured_profile"] for c in caps]
     start = np.asarray(original["motor_fit"]["fitted"])
@@ -34,8 +47,8 @@ def fit(args):
         candidates = np.repeat(start[None], len(x), axis=0)
         candidates[:, :3] += x.reshape(-1, 3, 16) * unit[:3]
         prior = np.square((candidates - nominal) / unit).sum(axis=1) * 0.15
-        loss = np.mean([np.mean((sim.predict(candidates, c, u) - c.position) ** 2, axis=1)
-                        for c, u in zip(caps, inputs, strict=True)], axis=0)
+        loss = np.average([np.mean((sim.predict(candidates, c, u) - c.position) ** 2, axis=1)
+                           for c, u in zip(caps, inputs, strict=True)], axis=0, weights=weights)
         return np.mean(loss + prior, axis=1), candidates
 
     args.out.mkdir(exist_ok=False, parents=True)
@@ -68,7 +81,7 @@ def fit(args):
     np.testing.assert_array_equal(get_parameters(load_hand_model(out)[0]), best)
     result = dict(**info, joints=original["joints"], training=[dict(sha256=c.sha256, segment=c.name)
                   for c in caps], previous_sha256=sha(args.previous), seed=args.seed, optimizer="CMA-ES",
-                  population=args.population, generations=len(history)-1, train_trace=history,
+                  capture_weights=weights, population=args.population, generations=len(history)-1, train_trace=history,
                   train_rms=score**0.5, firmware_fit=profile, torque_bias_fixed=True,
                   motor_fit=dict(fitted=best.tolist()))
     (args.out / "fit.json").write_text(json.dumps(result, indent=2, allow_nan=False))
@@ -80,6 +93,9 @@ if __name__ == "__main__":
     for name in ("model", "log", "previous", "out"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--seed", type=int, required=True)
+    parser.add_argument("--extra", type=Path, action="append", default=[],
+                        help="Additional SysID captures, poses 1 and 2 only")
+    parser.add_argument("--policy-train", type=Path, help="Separate H2 training replay")
     parser.add_argument("--population", type=int, default=12)
     parser.add_argument("--generations", type=int, default=90)
     fit(parser.parse_args())

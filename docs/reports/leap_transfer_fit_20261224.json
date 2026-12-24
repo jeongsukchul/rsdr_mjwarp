@@ -1,0 +1,460 @@
+{
+  "matched": {
+    "model": "c845bc33d8d63a02192cd1144ba2589478035898835f4cc6e141eab7133eb988",
+    "selected_seed": 1,
+    "training": [
+      {
+        "sha256": "4d247647ed333f69e9297cf67b92fd6a3fd028f1b67fea32325b822c19112091",
+        "segment": "pose1"
+      },
+      {
+        "sha256": "4d247647ed333f69e9297cf67b92fd6a3fd028f1b67fea32325b822c19112091",
+        "segment": "pose2"
+      },
+      {
+        "sha256": "76250817f4ac0a57de8549fd6ba985eec59a941380832a903ddec1a03b5ad0d3",
+        "segment": "pose1"
+      },
+      {
+        "sha256": "76250817f4ac0a57de8549fd6ba985eec59a941380832a903ddec1a03b5ad0d3",
+        "segment": "pose2"
+      },
+      {
+        "sha256": "bb11a21b7031e0dda0cbab8291aacea285429768ef54fca4fe253914430d37c0",
+        "segment": "pose1"
+      },
+      {
+        "sha256": "bb11a21b7031e0dda0cbab8291aacea285429768ef54fca4fe253914430d37c0",
+        "segment": "pose2"
+      },
+      {
+        "sha256": "34770572e4ba9ae53e54af1f4a301d4be2920ea1489d12a04314062f9ce5c4be",
+        "segment": "H2"
+      }
+    ],
+    "weights": [
+      0.16666666666666666,
+      0.16666666666666666,
+      0.08333333333333333,
+      0.08333333333333333,
+      0.08333333333333333,
+      0.08333333333333333,
+      0.3333333333333333
+    ],
+    "validation": {
+      "S14": [
+        "4d247647ed333f69e9297cf67b92fd6a3fd028f1b67fea32325b822c19112091"
+      ],
+      "fast": [
+        "76250817f4ac0a57de8549fd6ba985eec59a941380832a903ddec1a03b5ad0d3"
+      ],
+      "sweep": [
+        "bb11a21b7031e0dda0cbab8291aacea285429768ef54fca4fe253914430d37c0"
+      ],
+      "pooled": [
+        "e9353009a4ce7fc7d6c10ba6be6603d9c4ae362a96cd1cba71bd0d3375767409",
+        "f80b229e63af82eefc13e79db839476ccd5576ee607388ba4127ca9856e438e6",
+        "bb19e25b3aff3ae7ac0f4e9cf71f65726fad804acdb07babc007447918585205",
+        "5d41afcddfdd43da1d0160309cb33050403b926b11a825740c621be8f2c18181"
+      ],
+      "live": [
+        "141ab31fe361b345db48ef36342f2d80f8b731a0a192b336529605030d208ae1"
+      ]
+    },
+    "fits": [
+      {
+        "seed": 0,
+        "objective": 2.7460692467527292,
+        "generations": 250,
+        "population": 12
+      },
+      {
+        "seed": 1,
+        "objective": 2.736291233472965,
+        "generations": 250,
+        "population": 12
+      },
+      {
+        "seed": 2,
+        "objective": 2.7442330319320263,
+        "generations": 250,
+        "population": 12
+      }
+    ],
+    "baseline": {
+      "parameter_names": [
+        "kp_Nm_rad",
+        "damping_Nm_s_rad",
+        "frictionloss_Nm",
+        "torque_bias_Nm"
+      ],
+      "parameter_bounds": [
+        [
+          0.6,
+          8.0
+        ],
+        [
+          0.015,
+          0.45
+        ],
+        [
+          0.0005,
+          0.06
+        ],
+        [
+          -0.065,
+          0.065
+        ]
+      ],
+      "baseline": [
+        [
+          3.0,
+          3.0,
+          3.0,
+          3.0,
+          3.0,
+          3.0,
+          3.0,
+          3.0,
+          3.0,
+          3.0,
+          3.0,
+          3.0,
+          3.0,
+          3.0,
+          3.0,
+          3.0
+        ],
+        [
+          0.2,
+          0.2,
+          0.2,
+          0.2,
+          0.2,
+          0.2,
+          0.2,
+          0.2,
+          0.2,
+          0.2,
+          0.2,
+          0.2,
+          0.2,
+          0.2,
+          0.2,
+          0.2
+        ],
+        [
+          0.02,
+          0.02,
+          0.02,
+          0.02,
+          0.02,
+          0.02,
+          0.02,
+          0.02,
+          0.02,
+          0.02,
+          0.02,
+          0.02,
+          0.02,
+          0.02,
+          0.02,
+          0.02
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      ],
+      "fitted": [
+        [
+          3.18125,
+          4.64375,
+          2.1875,
+          3.7499999999999996,
+          2.8375,
+          5.7625,
+          2.2874999999999996,
+          2.6624999999999996,
+          2.875,
+          3.0999999999999996,
+          2.61875,
+          3.1249999999999996,
+          3.36875,
+          3.8000000000000003,
+          3.5999999999999996,
+          4.531249999999999
+        ],
+        [
+          0.2613500000000001,
+          0.28580000000000005,
+          0.10760000000000002,
+          0.10925000000000001,
+          0.22805000000000003,
+          0.21210000000000004,
+          0.10264999999999995,
+          0.05644999999999999,
+          0.19835000000000005,
+          0.06470000000000001,
+          0.08724999999999997,
+          0.0889,
+          0.2594,
+          0.12410000000000002,
+          0.15985000000000005,
+          0.12080000000000002
+        ],
+        [
+          0.03225,
+          0.02763,
+          0.01139,
+          0.017130000000000003,
+          0.02861,
+          0.03581999999999999,
+          0.01643,
+          0.01573,
+          0.03407,
+          0.016360000000000003,
+          0.00705,
+          0.01895,
+          0.02658,
+          0.01951,
+          0.02588,
+          0.020350000000000004
+        ],
+        [
+          -0.051875000000000004,
+          -0.03125,
+          -0.005750000000000001,
+          -0.0013750000000000004,
+          -0.016874999999999998,
+          0.019875,
+          -0.0056250000000000015,
+          0.0,
+          -0.035500000000000004,
+          -0.004375,
+          -0.001875,
+          0.0,
+          -0.009500000000000003,
+          0.001875,
+          0.001875,
+          -0.004375
+        ]
+      ],
+      "trace": [
+        {
+          "step_fraction": 1.0,
+          "training_penalized_rms_ticks": 3.199612800750729
+        },
+        {
+          "step_fraction": 0.65,
+          "training_penalized_rms_ticks": 2.9326155179049374
+        },
+        {
+          "step_fraction": 0.4,
+          "training_penalized_rms_ticks": 2.836149055204858
+        },
+        {
+          "step_fraction": 0.23,
+          "training_penalized_rms_ticks": 2.8067660434264092
+        },
+        {
+          "step_fraction": 0.13,
+          "training_penalized_rms_ticks": 2.7763314245533515
+        },
+        {
+          "step_fraction": 0.075,
+          "training_penalized_rms_ticks": 2.767496859781919
+        }
+      ],
+      "initial_penalized_rms_ticks": 5.386940212750196
+    },
+    "rmse_ticks": {
+      "S14": {
+        "old": 4.691547722463382,
+        "coordinate": 3.786216376920778,
+        "cma": [
+          3.7453378565550195,
+          3.725772050166985,
+          3.7395242568051135
+        ],
+        "mean": 3.7368780545090394,
+        "sd": 0.010047735309378197
+      },
+      "fast": {
+        "old": 5.662877614813745,
+        "coordinate": 3.105858714019432,
+        "cma": [
+          3.124032750342577,
+          3.0850342777257045,
+          3.0906094224592677
+        ],
+        "mean": 3.0998921501758496,
+        "sd": 0.021091396160695268
+      },
+      "sweep": {
+        "old": 5.056526878232992,
+        "coordinate": 3.1618517627418696,
+        "cma": [
+          3.1644831351656704,
+          3.127170643321524,
+          3.1433365971010114
+        ],
+        "mean": 3.1449967918627357,
+        "sd": 0.018711565858848176
+      },
+      "pooled": {
+        "old": 2.3524358579299727,
+        "coordinate": 3.124344806469184,
+        "cma": [
+          3.1215921239174795,
+          3.1627433213466083,
+          3.1543907714995796
+        ],
+        "mean": 3.1462420722545557,
+        "sd": 0.021752154766877044
+      },
+      "live": {
+        "old": 2.643021263409278,
+        "coordinate": 3.066706080938448,
+        "cma": [
+          3.0444939966867772,
+          3.064000978336452,
+          3.051624959612826
+        ],
+        "mean": 3.0533733115453514,
+        "sd": 0.00987031580701251
+      }
+    }
+  },
+  "bench": {
+    "original": {
+      "frames": 1050,
+      "median_ms": 4.234723746776581,
+      "p95_ms": 4.7884320840239525,
+      "max_ms": 6.070741452276707
+    },
+    "bounded": {
+      "frames": 1050,
+      "median_ms": 3.6205463111400604,
+      "p95_ms": 4.32505770586431,
+      "max_ms": 5.368179641664028
+    }
+  },
+  "bench_with_gc": {
+    "original": {
+      "frames": 420,
+      "median_ms": 4.200977738946676,
+      "p95_ms": 4.89742923527956,
+      "max_ms": 9.908403269946575
+    },
+    "bounded": {
+      "frames": 420,
+      "median_ms": 3.5385694354772568,
+      "p95_ms": 6.042103609070181,
+      "max_ms": 147.1083229407668
+    }
+  },
+  "cma-h5": {
+    "shape": "cube",
+    "temporal": null,
+    "visible": null,
+    "chunk": 1,
+    "teacher": true,
+    "history3": true,
+    "geometry": "t5",
+    "student": false,
+    "distillation": null,
+    "history": null,
+    "solver_steps": null,
+    "training_seed": null,
+    "teacher_source": null,
+    "checkpoint": "h5_s0.pt",
+    "eval_seed": 122705,
+    "worlds": 1024,
+    "horizon_s": 25.0,
+    "survival": 0.97265625,
+    "mean_duration_s": 24.339946746826172,
+    "mean_signed_z_turns": 0.546039879322052,
+    "median_signed_z_turns": 0.6184968948364258,
+    "survive_and_one_turn": 0.001953125,
+    "transfer": {
+      "fit_sha256": "4acac63ed8cfdd88f0d3eaba221f7744400b044a9a0d962f105c7b48feed08f3",
+      "step_ticks": 7,
+      "mode": "absolute",
+      "speed": 146.36898643481132,
+      "delay_s": 0.02,
+      "simulation_only": true,
+      "control_s": 0.05
+    }
+  },
+  "delta25": {
+    "shape": "cube",
+    "temporal": null,
+    "visible": null,
+    "chunk": 1,
+    "teacher": true,
+    "history3": true,
+    "geometry": "t5",
+    "student": false,
+    "distillation": null,
+    "history": null,
+    "solver_steps": null,
+    "training_seed": null,
+    "teacher_source": null,
+    "checkpoint": "model_25.pt",
+    "eval_seed": 122705,
+    "worlds": 1024,
+    "horizon_s": 25.0,
+    "survival": 0.849609375,
+    "mean_duration_s": 23.62159538269043,
+    "mean_signed_z_turns": 0.07771976292133331,
+    "median_signed_z_turns": 0.07234002649784088,
+    "survive_and_one_turn": 0.0,
+    "transfer": {
+      "fit_sha256": "4acac63ed8cfdd88f0d3eaba221f7744400b044a9a0d962f105c7b48feed08f3",
+      "step_ticks": 7,
+      "mode": "delta",
+      "speed": 146.36898643481132,
+      "delay_s": 0.02,
+      "simulation_only": true,
+      "control_s": 0.05
+    }
+  },
+  "timing_config": {
+    "cpu_affinity": 5,
+    "gc": false,
+    "recorded_policy_steps": 21,
+    "repeats": 50,
+    "serial_io": false,
+    "with_gc_unpinned_repeats": 20
+  },
+  "protocol": {
+    "step_ticks": 7,
+    "policy_hz": 20,
+    "physics_hz": 200,
+    "envs": 8192,
+    "seeds": [
+      0,
+      1,
+      2
+    ],
+    "updates": 306,
+    "student_steps": 12000,
+    "attempts": 4,
+    "student_envs": 2048
+  }
+}

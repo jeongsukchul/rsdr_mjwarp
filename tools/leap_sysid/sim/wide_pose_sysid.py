@@ -383,6 +383,8 @@ def prepare_feedback(model, weights, old):
     preview = simulate(model, weights, center, steps=40)
     preview.update(center=center.tolist(), weights_sha256=hashlib.sha256(weights.read_bytes()).hexdigest())
     controller = Feedback(weights, zero, SCALE, bounds, PathClearance(model, zero, SCALE))
+    # Check the internal trajectory with the same refreshed geometry as measured poses.
+    controller.guard.clearance = BoundedClearance(model, zero, SCALE)
     previous = ((center - zero) * SCALE - home) / cfg["scale"]
     controller.policy.step((center - zero) * SCALE, np.zeros(16), previous, True)
     controller.policy.hist = None
