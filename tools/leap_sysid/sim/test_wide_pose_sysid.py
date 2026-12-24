@@ -82,6 +82,30 @@ class TestWide(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "passive drift"):
             wide.check_drift(start, start + 51)
 
+    def test_fast_sweep_only_changes_the_three_probe_windows(self):
+        start = wide.ANCHOR.copy()
+        start[13] = 5058
+        base, before = wide.build(start, start, 150)
+        plan, info = wide.build(start, start, 150, fast=True)
+        self.assertTrue(info["fast"])
+        self.assertFalse(before["fast"])
+        outside = np.ones(len(plan), dtype=bool)
+        self.assertLessEqual(abs(np.diff(plan, axis=0)).max(), 7)
+        for window, old in zip(info["windows"], before["windows"], strict=True):
+            span = slice(window["begin"], window["end"])
+            outside[span] = False
+            wave = plan[span] - window["center"]
+            self.assertEqual(wave.shape, (480, 16))
+            self.assertTrue(np.all(wave.max(0) == 150) and np.all(wave.min(0) == -150))
+            self.assertFalse(wave[[0, -1]].any())
+            self.assertEqual(np.linalg.matrix_rank(wave), 16)
+            self.assertGreater(min(window["hz"]), max(old["hz"]))
+            self.assertEqual(window["hz"][15], min(window["hz"]))
+            self.assertGreater(min(window["probe_hz"]), max(old["probe_hz"]))
+        np.testing.assert_array_equal(plan[outside], base[outside])
+        with self.assertRaisesRegex(RuntimeError, "requires 150"):
+            wide.build(start, start, 100, fast=True)
+
     def test_priority_scope(self):
         with (
             patch.object(wide.os, "sched_getscheduler", return_value=wide.os.SCHED_OTHER),

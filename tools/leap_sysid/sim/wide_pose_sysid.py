@@ -74,8 +74,9 @@ class BoundedClearance(Clearance):
         return nearest, [a[1], b[1]]
 
 
-def excitation(amplitude=100):
+def excitation(amplitude=100, *, fast=False):
     z.require(amplitude in (100, 150), "unsupported amplitude")
+    z.require(not fast or amplitude == 150, "fast sweep requires 150 ticks")
     centers = CENTERS.copy()
     if amplitude == 150:
         # Shift centers away from the ID 1 plateau and keep ID 13 in its working range.
@@ -89,9 +90,19 @@ def excitation(amplitude=100):
         phase = rng.uniform(-np.pi, np.pi, 16)
         if amplitude == 150:
             # Rounded triangular waveform increases frequency without increasing maximum slew.
-            f = rng.permutation(np.linspace(0.150, 0.190, 16))
-            high = rng.permutation(np.arange(16, 32) / 24)
-            wave = 150 * np.arcsin(0.99 * np.sin(math.tau * t * f + phase)) / np.arcsin(0.99)
+            # A full 600-tick cycle at 7 ticks per 50 ms cannot exceed 0.233 Hz.
+            # The higher band is a small perturbation, not a full-amplitude cycle.
+            band = (0.195, 0.215) if fast else (0.150, 0.190)
+            f = rng.permutation(np.linspace(*band, 16))
+            if fast:
+                # ID 15 has a tighter following limit. Use the slowest lane.
+                slow = int(np.argmin(f))
+                f[slow], f[15] = f[15], f[slow]
+            high = rng.permutation((np.arange(36, 52) if fast else np.arange(16, 32)) / 24)
+            # Keep the central slope closer to constant at higher frequencies.
+            # A small overshoot before clipping compensates for discrete peak sampling.
+            shape, gain = (0.9999, 153) if fast else (0.99, 150)
+            wave = gain * np.arcsin(shape * np.sin(math.tau * t * f + phase)) / np.arcsin(shape)
             wave += 1.5 * np.sin(math.tau * t * high + rng.uniform(-np.pi, np.pi, 16))
         else:
             f = rng.permutation(np.linspace(0.112, 0.166, 16))
@@ -103,10 +114,12 @@ def excitation(amplitude=100):
         for i in range(1, len(offset)):
             offset[i] = np.clip(offset[i], offset[i - 1] - 7, offset[i - 1] + 7)
         z.require(not offset[0].any() and not offset[-1].any(), "probe endpoint")
+        if fast:
+            z.require(np.all(np.ptp(offset, axis=0) == 300), "incomplete fast sweep")
         yield center + offset, f, high
 
 
-def build(start, goal, amplitude=100):
+def build(start, goal, amplitude=100, *, fast=False):
     setup = np.asarray(list(preparation(start, goal, command_hz=RATE)))
     setup = np.minimum(setup, start + 7 * np.arange(1, len(setup) + 1)[:, None])
     cmd = list(setup)
@@ -138,7 +151,7 @@ def build(start, goal, amplitude=100):
     wait(1, "tip_checked")
     move(ANCHOR, 32)
     wait(1, "probe_back")
-    for k, (block, f, high) in enumerate(excitation(amplitude)):
+    for k, (block, f, high) in enumerate(excitation(amplitude, fast=fast)):
         move(block[0], 90 if k else 55)
         wait(1, f"pose_{k + 1}")
         windows.append(
@@ -182,6 +195,7 @@ def build(start, goal, amplitude=100):
         z.require(max(segment) <= max(5000, start[13]), "upright extension")
     return plan, {
         "amplitude": amplitude,
+        "fast": fast,
         "return_shift_ticks": (finish - start).tolist(),
         "aligned_frame": aligned_frame,
         "windows": windows,
@@ -192,7 +206,7 @@ def build(start, goal, amplitude=100):
     }
 
 
-def screen(model, model_hash, old, amplitude=100):
+def screen(model, model_hash, old, amplitude=100, *, fast=False):
     cfg, bounds = limits_for(old)
     z.require(cfg["source_sha256"] == model_hash, "model mismatch")
     s = np.array([r["q"] for r in old])
@@ -204,7 +218,7 @@ def screen(model, model_hash, old, amplitude=100):
     )
     recovery = RecoveryGuard(old, goal.tolist())
     clearance = BoundedClearance(model, zero, SCALE)
-    plan, info = build(s, goal, amplitude)
+    plan, info = build(s, goal, amplitude, fast=fast)
     cut = RATE * 20
     prep = predict_preparation(model, s, zero, SCALE, plan[:cut], clearance, RATE)
     z.require(prep["minimum_clearance_m"] >= 0.005, "preparation margin")
@@ -314,10 +328,13 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--arm-once", action="store_true")
     parser.add_argument("--amplitude", type=int, choices=(100, 150), default=100)
+    parser.add_argument("--fast", action="store_true", help="150 ticks at 0.195-0.215 Hz")
     parser.add_argument(
         "--rr-loop", action="store_true", help="Use Linux SCHED_RR priority 1 during acquisition"
     )
     args = parser.parse_args()
+    if args.fast and args.amplitude != 150:
+        parser.error("--fast requires --amplitude 150")
     model, h = load_hand_model(args.model)
     z.require(HZ == 80 and not (z.CHECKS.disabled() or z.FULL.disabled()), "missing checks")
     z.require(
@@ -349,7 +366,9 @@ def main():
                 }
             )
             print("Torque off. Model ticks", start.tolist(), "ID 15 raw", old[15]["motor_q"], flush=True)
-            plan, info, clearance, recovery, transition = screen(model, h, old, args.amplitude)
+            plan, info, clearance, recovery, transition = screen(
+                model, h, old, args.amplitude, fast=args.fast
+            )
             events[0]["simulation"] = info
             print("Screen passed", info["minimum_mm"], "mm,", info["duration_s"], "s", flush=True)
             if not args.arm_once:
