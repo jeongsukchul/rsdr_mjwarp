@@ -27,6 +27,18 @@ class TestWide(unittest.TestCase):
             bus.sync_set(102, 2, [500] * 16)
             write.assert_called_with(102, 2, [500] * 16)
 
+    def test_upright_extension_is_only_for_entry_and_return(self):
+        start = wide.ANCHOR.copy()
+        start[13] = 5117
+        plan, info = wide.build(start, start)
+        self.assertEqual(plan[-1, 13], 5117)
+        self.assertLessEqual(max(plan[info["aligned_frame"]:info["thumb_return_frame"], 13]), 5060)
+        idx = int(np.argmax(plan[info["aligned_frame"]:info["thumb_return_frame"], 13])) + info["aligned_frame"]
+        rows = [{"q": int(v), "cur": 0} for v in plan[idx]]
+        rows[13]["q"] = 5061
+        with self.assertRaisesRegex(RuntimeError, "axial range"):
+            wide.live_guard(info)(idx, rows, plan[idx-1], plan[idx], [])
+
     def test_waves(self):
         for center, (block, _, _) in zip(wide.CENTERS, wide.excitation(), strict=True):
             self.assertTrue(np.max(abs(block - center)) <= 100)

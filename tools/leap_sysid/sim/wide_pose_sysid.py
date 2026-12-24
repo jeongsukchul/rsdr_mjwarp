@@ -140,8 +140,15 @@ def build(start, goal):
     plan = np.array(cmd)
     z.require(np.max(abs(np.diff(np.vstack((start, plan)), axis=0))) <= 7, "step size")
     z.require(np.array_equal(plan[-1, 12:], start[12:]), "thumb endpoint")
-    z.require(np.all((plan[:, 13] >= 4500) & (plan[:, 13] <= 5060)), "axial plan")
+    # Only traverse the measured upright extension on the way in and back.
+    aligned_frame = next(i for i, name in gates.items() if name == "aligned")
+    axial = plan[:, 13]
+    z.require(4500 <= start[13] <= 5117 and min(axial) >= 4500, "upright start")
+    z.require(max(axial[aligned_frame:begin]) <= 5060, "axial probe range")
+    for segment in (axial[:aligned_frame], axial[begin:]):
+        z.require(max(segment) <= max(5000, start[13]), "upright extension")
     return plan, {
+        "aligned_frame": aligned_frame,
         "windows": windows,
         "gates": gates,
         "thumb_return_frame": begin,
@@ -215,7 +222,9 @@ def live_guard(info):
         if index >= 20 * RATE:
             q = np.array([r["q"] for r in rows])
             z.require(max(abs(goal - last)) <= 7 and max(abs(goal - q)) <= 97, "slew or tracking")
-            z.require(4500 <= q[13] <= 5060, "axial range")
+            transit = index < info["aligned_frame"] or index >= info["thumb_return_frame"]
+            upper = max(5060, info["last_goal_ticks"][13] + 12) if transit else 5060
+            z.require(4500 <= q[13] <= upper, "axial range")
             z.require(abs(goal[15] - q[15]) <= 36, ("distal tracking", int(goal[15] - q[15])))
             z.require(max(abs(r["cur"]) for r in rows[12:]) < 220, "thumb current")
             if index in info["gates"]:
