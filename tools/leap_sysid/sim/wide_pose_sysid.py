@@ -138,7 +138,7 @@ def s14_blocks(replay):
         yield block[0] + offset, np.array([]), np.array([])
 
 
-def build(start, goal, amplitude=100, *, fast=False, replay=None):
+def build(start, goal, amplitude=100, *, fast=False, replay=None, feedback=None):
     setup = np.asarray(list(preparation(start, goal, command_hz=RATE)))
     setup = np.minimum(setup, start + 7 * np.arange(1, len(setup) + 1)[:, None])
     cmd = list(setup)
@@ -172,7 +172,20 @@ def build(start, goal, amplitude=100, *, fast=False, replay=None):
     wait(1, "probe_back")
     if replay is not None:
         z.require(amplitude == 150 and not fast, "S14 requires the standard 150-tick envelope")
-    blocks = excitation(amplitude, fast=fast) if replay is None else s14_blocks(replay)
+    if feedback is None:
+        blocks = excitation(amplitude, fast=fast) if replay is None else s14_blocks(replay)
+    else:
+        z.require(replay is None and not fast and feedback["policy_frames"] == 40,
+                  "expected a single two-second S14 preview")
+        center = np.asarray(feedback["center"])
+        block = np.asarray([r["goal"] for r in feedback["records"]])
+        z.require(block.shape == (120, 16) and np.all(block[79:] == center), "invalid preview return")
+        blocks = []
+        move(center)
+        wait(2, "feedback_ready")
+        windows.append(dict(begin=len(cmd), end=len(cmd) + 40, center=center.tolist()))
+        cmd.extend(block)
+        wait(1, "feedback_back")
     for k, (block, f, high) in enumerate(blocks):
         move(block[0], 90 if k else 55)
         wait(1, f"pose_{k + 1}")
@@ -222,7 +235,8 @@ def build(start, goal, amplitude=100, *, fast=False, replay=None):
     return plan, {
         "amplitude": amplitude,
         "fast": fast,
-        "waveform": "s14_replay" if replay is not None else "excitation",
+        "waveform": "s14_feedback" if feedback is not None else (
+            "s14_replay" if replay is not None else "excitation"),
         "return_shift_ticks": (finish - start).tolist(),
         "aligned_frame": aligned_frame,
         "windows": windows,
@@ -233,7 +247,7 @@ def build(start, goal, amplitude=100, *, fast=False, replay=None):
     }
 
 
-def screen(model, model_hash, old, amplitude=100, *, fast=False, replay=None):
+def screen(model, model_hash, old, amplitude=100, *, fast=False, replay=None, feedback=None):
     cfg, bounds = limits_for(old)
     z.require(cfg["source_sha256"] == model_hash, "model mismatch")
     s = np.array([r["q"] for r in old])
@@ -245,7 +259,7 @@ def screen(model, model_hash, old, amplitude=100, *, fast=False, replay=None):
     )
     recovery = RecoveryGuard(old, goal.tolist())
     clearance = BoundedClearance(model, zero, SCALE)
-    plan, info = build(s, goal, amplitude, fast=fast, replay=replay)
+    plan, info = build(s, goal, amplitude, fast=fast, replay=replay, feedback=feedback)
     cut = RATE * 20
     prep = predict_preparation(model, s, zero, SCALE, plan[:cut], clearance, RATE)
     z.require(prep["minimum_clearance_m"] >= 0.005, "preparation margin")
@@ -272,7 +286,7 @@ def screen(model, model_hash, old, amplitude=100, *, fast=False, replay=None):
             peak = max(peak, float(abs(data.qvel).max()) / (0.229 * math.tau / 60))
             z.require(np.all((pos >= lower) & (pos <= upper)), ("simulated range", j))
             z.require(peak <= VELOCITY_STOP and max(abs(plan[j] - pos)) <= 97, ("simulated motion", j))
-            if replay is not None:
+            if replay is not None or feedback is not None:
                 z.require(abs(plan[j, 15] - pos[15]) <= 36, ("simulated S14 distal tracking", j))
             if j >= info["id12_return_frame"]:
                 z.require(abs(pos[13] - s[13]) <= 12, "simulated ID 13 return")
@@ -350,6 +364,67 @@ def loop_priority(requested):
         os.sched_setscheduler(0, policy, param)
 
 
+def prepare_feedback(model, weights, old):
+    import hashlib
+    import torch
+    from preview_wide_s14 import simulate
+    from run_s14 import Feedback, PathClearance, cfg, home
+
+    torch.set_num_threads(1)
+    contract, bounds = limits_for(old)
+    z.require(contract["names"] == cfg["names"] and contract["zero_ticks"] == cfg["zero"]
+              and cfg["dt"] == 1 / RATE, "policy contract mismatch")
+    z.require(torch.load(weights, weights_only=True, map_location="cpu")["method"] == "s14",
+              "requires S14")
+    zero = np.full(16, 2048)
+    zero[13] = 4096
+    center = ANCHOR.copy()
+    center[13] = 4750
+    preview = simulate(model, weights, center, steps=40)
+    preview.update(center=center.tolist(), weights_sha256=hashlib.sha256(weights.read_bytes()).hexdigest())
+    controller = Feedback(weights, zero, SCALE, bounds, PathClearance(model, zero, SCALE))
+    previous = ((center - zero) * SCALE - home) / cfg["scale"]
+    controller.policy.step((center - zero) * SCALE, np.zeros(16), previous, True)
+    controller.policy.hist = None
+    controller.policy.rng.manual_seed(122213)
+    return preview, controller
+
+
+def feedback_source(info, controller):
+    """Replace the preview only for live feedback and its exact reverse."""
+    check = live_guard(info)
+    window, = info["windows"]
+    first, end = window["begin"], window["end"]
+    center = np.array(window["center"])
+    history = []
+    z.require(end - first == 40, "S14 feedback duration")
+
+    def command(index, rows, last, scripted, events):
+        prev = np.asarray(last)
+        target = scripted
+        if index == first or index == end + 40:
+            z.require(np.array_equal(prev, center), "S14 center mismatch")
+        if first <= index < end + 40:
+            q = np.array([r["q"] for r in rows])
+            profile = np.array([r["traj"] for r in rows])
+            z.require(all(v == r["goal"] for v, r in zip(prev, rows, strict=True)),
+                      "applied S14 command mismatch")
+            if index < end:
+                history.append(prev.copy())
+                target, detail = controller.next_goal(rows, prev, index == first)
+                events.append(dict(event="policy", frame=index-first, **detail))
+            else:
+                target = history.pop()
+                z.require(controller.path_clear(q, target) and controller.path_clear(profile, target),
+                          "blocked S14 retrace")
+            controller.guard.observe(rows, target)
+            z.require(max(abs(target-prev)) <= 7 and max(abs(target-q)) <= 97
+                      and 4500 <= target[13] <= 5060, "S14 live envelope")
+        return check(index, rows, last, target, events)
+
+    return command
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", required=True)
@@ -359,10 +434,13 @@ def main():
     parser.add_argument("--amplitude", type=int, choices=(100, 150), default=100)
     parser.add_argument("--fast", action="store_true", help="150 ticks at 0.195-0.215 Hz")
     parser.add_argument("--s14-replay", type=Path, help="Three bounded windows generated by plan_s14.py")
+    parser.add_argument("--s14-feedback", type=Path, help="S14 weights for one supervised 2s unloaded pilot")
     parser.add_argument(
         "--rr-loop", action="store_true", help="Use Linux SCHED_RR priority 1 during acquisition"
     )
     args = parser.parse_args()
+    if args.s14_feedback and (args.s14_replay or args.fast or args.amplitude != 100):
+        parser.error("feedback cannot be combined with an excitation")
     if args.fast and args.amplitude != 150:
         parser.error("--fast requires --amplitude 150")
     replay = None
@@ -402,8 +480,12 @@ def main():
                 }
             )
             print("Torque off. Model ticks", start.tolist(), "ID 15 raw", old[15]["motor_q"], flush=True)
+            feedback = None
+            if args.s14_feedback:
+                feedback, controller = prepare_feedback(model, args.s14_feedback, old)
+                events[0]["feedback_preview"] = feedback
             plan, info, clearance, recovery, transition = screen(
-                model, h, old, args.amplitude, fast=args.fast, replay=replay
+                model, h, old, args.amplitude, fast=args.fast, replay=replay, feedback=feedback
             )
             events[0]["simulation"] = info
             print("Screen passed", info["minimum_mm"], "mm,", info["duration_s"], "s", flush=True)
@@ -421,7 +503,7 @@ def main():
                     events,
                     transition,
                     command_hz=RATE,
-                    command_source=live_guard(info),
+                    command_source=feedback_source(info, controller) if feedback else live_guard(info),
                     max_goal_step=7,
                     check_passive_pose=lambda q: check_drift(start, q),
                     single_preflight=True,

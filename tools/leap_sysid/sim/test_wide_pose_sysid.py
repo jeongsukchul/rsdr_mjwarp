@@ -11,6 +11,31 @@ from test_zero_hold import Group
 
 
 class TestWide(unittest.TestCase):
+    def test_feedback_uses_applied_commands_and_retraces_them(self):
+        from unittest.mock import Mock
+
+        center = wide.ANCHOR.copy()
+        center[13] = 4750
+        preview = dict(center=center, policy_frames=40, records=[dict(goal=center)] * 120)
+        plan, info = wide.build(wide.ANCHOR, wide.ANCHOR, feedback=preview)
+        first = info["windows"][0]["begin"]
+        mock = Mock()
+        mock.next_goal.side_effect = lambda rows, prev, reset: (prev + np.eye(16, dtype=int)[0], {})
+        mock.path_clear.return_value = True
+        source = wide.feedback_source(info, mock)
+        prev = center.copy()
+        events, goals = [], []
+        for i in range(first, first + 81):
+            rows = [dict(q=v, goal=v, traj=v, cur=0, motor_q=4096-v) for v in prev]
+            prev = source(i, rows, prev, plan[i], events)
+            goals.append(prev.copy())
+        self.assertEqual(mock.next_goal.call_count, 40)
+        np.testing.assert_array_equal(goals[40:80], [*goals[:39][::-1], center])
+        np.testing.assert_array_equal(prev, center)
+        rows[1]["goal"] += 1
+        with self.assertRaisesRegex(RuntimeError, "applied S14"):
+            source(first, rows, prev, plan[first], [])
+
     def test_policy_replay_envelope_and_independent_trials(self):
         from plan_s14 import select
 

@@ -53,6 +53,7 @@ def run(weights, folder, worlds, seed, steps=(0, 7)):
             turns = torch.zeros(worlds, device=env.device)
             hist = None
             records = []
+            poses = []
             prev = torch.zeros_like(home)
             for _ in range(500):
                 public = torch.cat([obs["actor"], robot.data.joint_vel], -1)
@@ -66,6 +67,11 @@ def run(weights, folder, worlds, seed, steps=(0, 7)):
                     target = prev + (raw - prev).clamp(-delta, delta)
                     action = torch.atanh(target.clamp(-0.999999, 0.999999))
                 goal = action.tanh()
+                cube = env.scene["cube"].data
+                ref = env.sim.model.qpos0[:, robot.indexing.joint_q_adr.long()]
+                poses.append(torch.cat((robot.data.joint_pos - ref,
+                                        cube.root_link_pos_w - env.scene.env_origins,
+                                        cube.root_link_quat_w), dim=1))
                 records.append(torch.stack((home + scale * raw, home + scale * goal,
                                             robot.data.joint_pos, live[:, None].expand_as(goal))))
                 obs, _, done, _ = wrapped.step(action)
@@ -77,6 +83,7 @@ def run(weights, folder, worlds, seed, steps=(0, 7)):
             tag = {0: "stock", 7: "bounded"}.get(step, f"sim{step}")
             print(seed, tag, "held", int(live.sum()), "turned", int(success.sum()), flush=True)
             np.savez_compressed(folder / f"{tag}_{seed}.npz", raw=raw, goal=goal, q=q,
+                                pose=torch.stack(poses).cpu().numpy(),
                                 valid=valid[:, :, 0].astype(bool), held=live.cpu().numpy(),
                                 turns=turns.cpu().numpy(), success=success.cpu().numpy(),
                                 seed=seed, hz=20, step=step,

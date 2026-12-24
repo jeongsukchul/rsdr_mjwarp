@@ -38,7 +38,10 @@ class PathClearance(Clearance):
 
     def safe(self, ticks):
         self.data.qpos[:] = (ticks - self.zero) * self.scale
-        mj.mj_kinematics(self.model, self.data)
+        # geom_xpos must correspond to this interpolated pose, not the preceding sample.
+        mj.mj_forward(self.model, self.data)
+        if self.data.ncon:
+            return False
         # Discard pairs only when enclosing spheres are already farther than the margin.
         offset = self.data.geom_xpos[self.left] - self.data.geom_xpos[self.right]
         nearby = np.flatnonzero(np.einsum("ij,ij->i", offset, offset) <= self.bound_squared)
