@@ -1,0 +1,85 @@
+"""Offline tests. No serial device is opened."""
+
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+import staged_sysid as staged
+import wide_pose_sysid as wide
+from test_thumb_return import Clear
+from test_zero_hold import Group
+
+
+class TestWide(unittest.TestCase):
+    def test_signs_at_bus_boundary(self):
+        bus = object.__new__(wide.ReversedThumbBus)
+        raw = {"q": 1900, "goal": 1800, "traj": 1810, "v": 3, "gv": -5, "cur": 10}
+        with patch.object(staged.z.Bus, "sync_rows", return_value=[raw] * 16):
+            rows = bus.sync_rows()
+        self.assertEqual(rows[:14], [raw] * 14)
+        for row in rows[14:]:
+            self.assertEqual([row[k] for k in raw], [2196, 2296, 2286, -3, 5, 10])
+        with patch.object(staged.z.Bus, "sample", return_value=raw):
+            self.assertEqual(bus.sample(15), rows[15])
+        with patch.object(staged.z.Bus, "sync_set") as write:
+            bus.sync_set(116, 4, [r["goal"] for r in rows])
+            write.assert_called_once_with(116, 4, [1800] * 16)
+            bus.sync_set(102, 2, [500] * 16)
+            write.assert_called_with(102, 2, [500] * 16)
+
+    def test_waves(self):
+        for center, (block, _, _) in zip(wide.CENTERS, wide.excitation(), strict=True):
+            self.assertTrue(np.max(abs(block - center)) <= 100)
+            self.assertTrue(np.min(np.ptp(block, axis=0)) >= 190)
+            self.assertTrue(np.max(abs(np.diff(block, axis=0))) <= 7)
+            self.assertEqual(np.linalg.matrix_rank(block - center), 16)
+
+    def trial(self, drift, failure=None):
+        bus = self.bus = Group()
+        old = bus.scan()
+        start = np.array([r["q"] for r in old])
+        self.events = []
+
+        def inject(addr, values):
+            if addr == 98 and values[0]:
+                for key in ("q", "traj", "goal"):
+                    bus.rows[15][key] += drift
+                if failure == "setting":
+                    bus.rows[3]["p"] += 1
+            if addr == 64 and values[0] and failure == "rx":
+                bus.rows[4]["hw"] = 1
+            if addr == 64 and not values[0]:
+                bus.rows[4]["hw"] = 0
+
+        bus.inject = inject
+        with patch.object(staged.z, "clock", lambda: bus.t), patch.object(staged.time, "sleep", bus.sleep):
+            staged.collect(
+                bus,
+                old,
+                start,
+                [start],
+                Clear(),
+                wide.RecoveryGuard(old, start.tolist()),
+                self.events,
+                max_goal_step=7,
+                check_passive_pose=lambda q: wide.check_drift(start, q),
+                single_preflight=True,
+                command_hz=20,
+            )
+
+    def test_single_read_and_slew(self):
+        for d in (-50, 0, 50):
+            self.trial(d)
+            commands = [e for e in self.events if e["event"] == "command"]
+            self.assertEqual(commands[0]["target"][15], 2048 + d - int(np.clip(d, -7, 7)))
+            self.assertEqual(sum(e["event"] == "preload" for e in self.events), 1)
+            self.assertEqual(sum(e["event"] == "rest" for e in self.events), 0)
+            self.assertTrue(self.events[-1]["restored"])
+
+    def test_abort(self):
+        for drift, error in [(51, None), (0, "setting"), (0, "rx")]:
+            with self.assertRaises(RuntimeError):
+                self.trial(drift, error)
+            self.assertEqual(self.bus.writes.count((64, [1] * 16)), int(error == "rx"))
+            self.assertTrue(self.events[-1]["restored"])
+            self.assertTrue(all(r["torque"] == 0 for r in self.bus.rows))

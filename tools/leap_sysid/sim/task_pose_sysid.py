@@ -32,32 +32,43 @@ class ThumbRecoveryClearance(Clearance):
 
 
 class ReversedThumbBus(z.Bus):
-    """Keep ID 14 in model coordinates inside the controller."""
+    """Model positions and velocities, raw current and PWM. Never flip current limits."""
+    reversed_axes = (14, 15)
 
     @staticmethod
-    def model_row(row):
+    def model_row(row, axis):
         row = row.copy()
-        for key in ("q", "traj", "goal"):
+        for key in ("q", "traj", "goal", "v", "gv"):
             row[f"motor_{key}"] = row[key]
-            row[key] = 2 * z.ZERO[14] - row[key]
-        for key in ("v", "gv"):
-            row[key] = -row[key]
+            row[key] = (0 if key in ("v", "gv") else 2 * z.ZERO[axis]) - row[key]
         return row
 
     def sample(self, axis):
         row = super().sample(axis)
-        return self.model_row(row) if axis == 14 else row
+        return self.model_row(row, axis) if axis in self.reversed_axes else row
 
     def sync_rows(self):
         rows = super().sync_rows()
-        rows[14] = self.model_row(rows[14])
+        for axis in self.reversed_axes:
+            rows[axis] = self.model_row(rows[axis], axis)
         return rows
 
     def sync_set(self, address, size, values):
         if address == 116:
             values = list(values)
-            values[14] = 2 * z.ZERO[14] - values[14]
+            for axis in self.reversed_axes:
+                values[axis] = 2 * z.ZERO[axis] - int(values[axis])
         super().sync_set(address, size, values)
+
+    def set(self, a, n, value):
+        if a == 116 and self.axis in self.reversed_axes:
+            value = 2 * z.ZERO[self.axis] - int(value)
+        super().set(a, n, value)
+
+    def set_one(self, axis, a, n, value):
+        if a == 116 and axis in self.reversed_axes:
+            value = 2 * z.ZERO[axis] - int(value)
+        super().set_one(axis, a, n, value)
 
 
 def pose_bank(run):
@@ -420,7 +431,7 @@ def run_trial(args, model, model_hash):
                         profile_acceleration_raw=profile_acceleration, simulated_profile_rate_rad_s=profile_rate)
             events.append(dict(event="pre", rows=old, model_hash=model_hash, simulation=info,
                                command_hz=command_hz, guard_hz=HZ, task_anchor=args.anchor,
-                               reversed_id14=True, passive_rescreens=list(checks)))
+                               reversed_id14=True, reversed_id15=True, passive_rescreens=list(checks)))
             print(json.dumps(info), flush=True)
             if args.arm:
                 _, bounds = limits_for(old)

@@ -186,7 +186,7 @@ def run(args):
             feedback.policy.hist = None
             feedback.policy.rng.manual_seed(122213)
             events.append(dict(event="pre", rows=old, command_hz=COMMAND_HZ, guard_hz=HZ,
-                               max_step_ticks=MAX_STEP, reversed_id14=True, model_hash=model_hash,
+                               max_step_ticks=MAX_STEP, reversed_id14=True, reversed_id15=True, model_hash=model_hash,
                                weights_sha256=hashlib.sha256(args.weights.read_bytes()).hexdigest(),
                                preflight=dict(recovery=sim_prep, route=move_preview, policy=preview_info)))
             print("Preflight", events[-1]["preflight"], flush=True)

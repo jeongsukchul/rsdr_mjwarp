@@ -1,0 +1,326 @@
+"""One screened, unloaded LEAP trial. Three local 16-axis probes in model ticks."""
+
+import argparse
+import json
+import math
+import signal
+from dataclasses import replace
+from pathlib import Path
+
+import mujoco as mj
+import numpy as np
+
+from staged_sysid import (
+    Clearance,
+    HZ,
+    RecoveryGuard,
+    StrictGuard,
+    VELOCITY_STOP,
+    collect,
+    limits_for,
+    load_hand_model,
+    predict_preparation,
+    preparation,
+    z,
+)
+from task_pose_sysid import MAX_PASSIVE_DRIFT_TICKS, ReversedThumbBus, ordered_return_guard, thumb_return
+
+RATE = 20
+SCALE = math.pi / 2048
+CENTERS = np.array(
+    [
+        [2340, 1950, 2515, 2490, 2460, 2150, 2780, 2350, 2520, 2160, 2545, 2570, 2400, 4720, 2200, 2100],
+        [2650, 2110, 2640, 2630, 2660, 2190, 2840, 2640, 2800, 2275, 2820, 2700, 2270, 4950, 2450, 2270],
+        [2410, 1970, 2530, 2450, 2420, 2140, 2780, 2360, 2570, 2190, 2580, 2560, 2190, 4950, 2460, 2450],
+    ]
+)
+ANCHOR = np.array(
+    [2498, 1998, 2513, 2465, 2315, 1954, 2649, 2656, 2387, 2014, 2455, 2546, 2274, 5000, 2185, 2158]
+)
+
+
+class BoundedClearance(Clearance):
+    """Exact minimum. Exclude mutually distant bounding spheres only."""
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.a = np.array([a[0] for a, b, _ in self.pairs])
+        self.b = np.array([b[0] for a, b, _ in self.pairs])
+        rb = self.model.geom_rbound
+        z.require(np.all(rb[self.a] > 0) and np.all(rb[self.b] > 0), "invalid bounding radius")
+        self.cut2 = (rb[self.a] + rb[self.b] + 0.0181) ** 2
+
+    def measure(self, ticks):
+        self.data.qpos[:] = (np.asarray(ticks) - self.zero) * self.scale
+        mj.mj_forward(self.model, self.data)
+        z.require(self.data.ncon == 0, "MuJoCo contact")
+        x = self.data.geom_xpos
+        rel = x[self.a] - x[self.b]
+        dist2 = np.einsum("ij,ij->i", rel, rel)
+        z.require(np.isfinite(dist2).all(), "bad geometry")
+        nearest, which = 0.018, None
+        for j in np.flatnonzero(dist2 < self.cut2):
+            a, b, _ = self.pairs[j]
+            v = mj.mj_geomDistance(self.model, self.data, a[0], b[0], 0.2, None)
+            z.require(np.isfinite(v), "bad separation")
+            if v < nearest:
+                nearest, which = v, j
+        if which is None:
+            return super().measure(ticks)
+        a, b, _ = self.pairs[which]
+        return nearest, [a[1], b[1]]
+
+
+def excitation():
+    rng = np.random.default_rng(123)
+    t = np.arange(24 * RATE)[:, None] / RATE
+    taper = np.minimum(1, np.minimum(t, t[-1] - t) / 2.5)
+    for center in CENTERS:
+        phase = rng.uniform(-np.pi, np.pi, 16)
+        f = rng.permutation(np.linspace(0.112, 0.166, 16))
+        high = rng.permutation(np.arange(12, 28) / 24)
+        wave = 100 * np.sin(math.tau * t * f + phase)
+        wave += 3 * np.sin(math.tau * t * high + rng.uniform(-np.pi, np.pi, 16))
+        offset = np.rint(wave * (0.5 - 0.5 * np.cos(np.pi * taper))).astype(int)
+        yield center + np.clip(offset, -100, 100), f, high
+
+
+def build(start, goal):
+    setup = np.asarray(list(preparation(start, goal, command_hz=RATE)))
+    setup = np.minimum(setup, start + 7 * np.arange(1, len(setup) + 1)[:, None])
+    cmd = list(setup)
+    windows, gates = [], {}
+
+    def wait(seconds, name=None):
+        cmd.extend([cmd[-1]] * (RATE * seconds))
+        if name:
+            gates[len(cmd)] = name
+
+    def move(target, rate=55):
+        n = max(10, math.ceil(abs(target - cmd[-1]).max() / rate * RATE))
+        cmd.extend(np.rint(np.linspace(cmd[-1], target, n + 1)[1:]).astype(int))
+
+    wait(1)
+    aligned = goal.copy()
+    aligned[13] = 5000
+    move(aligned, 30)
+    wait(1, "aligned")
+    n = math.ceil(abs(ANCHOR - aligned).max() / 39 * RATE)
+    approach = np.linspace(aligned, ANCHOR, n + 1)
+    approach[:, [5, 9]] += np.sin(np.linspace(0, np.pi, n + 1))[:, None] * [-16, 16]
+    approach = np.rint(approach).astype(int)
+    cmd.extend(approach)
+    wait(10, "anchor")
+    tip = ANCHOR.copy()
+    tip[15] += 42
+    move(tip, 32)
+    wait(1, "tip_checked")
+    move(ANCHOR, 32)
+    wait(1, "probe_back")
+    for k, (block, f, high) in enumerate(excitation()):
+        move(block[0], 90 if k else 55)
+        wait(1, f"pose_{k + 1}")
+        windows.append(
+            {
+                "begin": len(cmd),
+                "end": len(cmd) + len(block),
+                "center": block[0].tolist(),
+                "hz": f.tolist(),
+                "probe_hz": high.tolist(),
+            }
+        )
+        cmd.extend(block)
+        wait(1)
+    move(ANCHOR)
+    wait(1, "retreat")
+    begin = len(cmd)
+    route, gate = thumb_return(approach[round(0.25 * n) :][::-1], ANCHOR, start[12:], SCALE, 0.06, RATE)
+    cmd.extend(route)
+    wait(2)
+    plan = np.array(cmd)
+    z.require(np.max(abs(np.diff(np.vstack((start, plan)), axis=0))) <= 7, "step size")
+    z.require(np.array_equal(plan[-1, 12:], start[12:]), "thumb endpoint")
+    z.require(np.all((plan[:, 13] >= 4500) & (plan[:, 13] <= 5060)), "axial plan")
+    return plan, {
+        "windows": windows,
+        "gates": gates,
+        "thumb_return_frame": begin,
+        "id12_return_frame": begin + gate,
+        "last_goal_ticks": plan[-1].tolist(),
+    }
+
+
+def screen(model, model_hash, old):
+    cfg, bounds = limits_for(old)
+    z.require(cfg["source_sha256"] == model_hash, "model mismatch")
+    s = np.array([r["q"] for r in old])
+    zero = np.array([z.zero(i, int(q)) for i, q in enumerate(s)])
+    z.require(zero[13] == 4096, "unexpected thumb wrap")
+    goal = np.maximum(s, zero + np.ceil((model.jnt_range[:, 0] + 0.05) / SCALE)).astype(int)
+    z.require(
+        set(np.flatnonzero(goal != s)) <= {0, 4, 8, 12} and max(goal - s) <= 100, "unexpected recovery"
+    )
+    recovery = RecoveryGuard(old, goal.tolist())
+    clearance = BoundedClearance(model, zero, SCALE)
+    plan, info = build(s, goal)
+    cut = RATE * 20
+    prep = predict_preparation(model, s, zero, SCALE, plan[:cut], clearance, RATE)
+    z.require(prep["minimum_clearance_m"] >= 0.005, "preparation margin")
+    prepared = np.array(prep["last_ticks"])
+    lower, upper = np.array(bounds).T
+    z.require(np.all((plan[cut:] >= lower) & (plan[cut:] <= upper)), "model target range")
+    # Check the nominal motion, including the ordered return, with a delayed position profile.
+    dt = model.opt.timestep = 0.005
+    data = mj.MjData(model)
+    profile = (prepared - zero) * SCALE
+    data.qpos[:] = profile
+    min_gap, peak = 1.0, 0.0
+    substeps = round(1 / RATE / dt)
+    for j in range(cut, len(plan)):
+        min_gap = min(min_gap, clearance.require_clear(plan[j]))
+        for k in range(substeps):
+            source = j - int(k < 8)
+            delayed = (plan[source] - zero) * SCALE
+            profile += np.clip(delayed - profile, -115 * dt * SCALE, 115 * dt * SCALE)
+            data.ctrl[:] = profile
+            mj.mj_step(model, data)
+            pos = data.qpos / SCALE + zero
+            min_gap = min(min_gap, clearance.require_clear(pos))
+            peak = max(peak, float(abs(data.qvel).max()) / (0.229 * math.tau / 60))
+            z.require(np.all((pos >= lower) & (pos <= upper)), ("simulated range", j))
+            z.require(peak <= VELOCITY_STOP and max(abs(plan[j] - pos)) <= 97, ("simulated motion", j))
+            if j >= info["id12_return_frame"]:
+                z.require(abs(pos[13] - s[13]) <= 12, "simulated ID 13 return")
+    z.require(
+        not any(w.number for w in data.warning) and max(abs(pos[12:] - s[12:])) <= 12,
+        "simulation warning or thumb endpoint",
+    )
+    info.update(
+        preparation=prep, minimum_mm=min_gap * 1000, peak_speed_raw=peak, duration_s=len(plan) / RATE
+    )
+    return plan, info, clearance, recovery, (prepared, StrictGuard(bounds))
+
+
+def check_drift(reference, current):
+    drift = int(np.max(abs(np.asarray(current) - reference)))
+    z.require(drift <= MAX_PASSIVE_DRIFT_TICKS, ("passive drift", drift))
+
+
+def live_guard(info):
+    ordered = ordered_return_guard(info)
+    tip_start = None
+
+    def guard(index, rows, last, goal, events):
+        nonlocal tip_start
+        if index >= 20 * RATE:
+            q = np.array([r["q"] for r in rows])
+            z.require(max(abs(goal - last)) <= 7 and max(abs(goal - q)) <= 97, "slew or tracking")
+            z.require(4500 <= q[13] <= 5060, "axial range")
+            z.require(abs(goal[15] - q[15]) <= 36, ("distal tracking", int(goal[15] - q[15])))
+            z.require(max(abs(r["cur"]) for r in rows[12:]) < 220, "thumb current")
+            if index in info["gates"]:
+                name = info["gates"][index]
+                z.require(max(abs(q - last)) <= 50, ("stage tracking", name, (q - last).tolist()))
+                z.require(max(abs(r["traj"] - v) for r, v in zip(rows, last)) <= 3, "profile still moving")
+                if name == "aligned":
+                    z.require(abs(q[13] - 5000) <= 12, "ID 13 not aligned")
+                if name == "anchor":
+                    tip_start = rows[15]["motor_q"]
+                if name == "tip_checked":
+                    z.require(
+                        tip_start is not None and tip_start - rows[15]["motor_q"] >= 20,
+                        "ID 15 raw encoder did not decrease",
+                    )
+                events.append(
+                    {
+                        "event": "gate",
+                        "stage": name,
+                        "frame": index,
+                        "thumb": q[12:].tolist(),
+                        "raw15": rows[15]["motor_q"],
+                    }
+                )
+                print(name, index / RATE, q[12:].tolist(), flush=True)
+        return ordered(index, rows, last, goal, events)
+
+    return guard
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", required=True)
+    parser.add_argument("--model", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--arm-once", action="store_true")
+    args = parser.parse_args()
+    model, h = load_hand_model(args.model)
+    z.require(HZ == 80 and not (z.CHECKS.disabled() or z.FULL.disabled()), "missing checks")
+    z.require(
+        z.STOP.current_raw_exclusive == z.GOAL_CURRENT_RAW == 500
+        and z.STOP.max_transaction_ms == 25
+        and z.STOP.max_sample_gap_ms == 30,
+        "unexpected limits",
+    )
+    z.STOP = replace(z.STOP, velocity_raw=VELOCITY_STOP)
+    z.SETTINGS = tuple((a, n, k, {"speed": 11, "acc": 14}.get(k, v)) for a, n, k, v in z.SETTINGS)
+    bus = ReversedThumbBus(args.port, "all")
+    events = []
+    for sig in (signal.SIGHUP, signal.SIGTERM):
+        signal.signal(sig, signal.default_int_handler)
+    with args.out.open("x") as out:
+        try:
+            bus.open()
+            old = bus.scan()
+            start = np.array([r["q"] for r in old])
+            events.append(
+                {
+                    "event": "pre",
+                    "rows": old,
+                    "model_hash": h,
+                    "reversed_id14": True,
+                    "reversed_id15": True,
+                    "command_hz": RATE,
+                    "guard_hz": HZ,
+                }
+            )
+            print("Torque off. Model ticks", start.tolist(), "ID 15 raw", old[15]["motor_q"], flush=True)
+            plan, info, clearance, recovery, transition = screen(model, h, old)
+            events[0]["simulation"] = info
+            print("Screen passed", info["minimum_mm"], "mm,", info["duration_s"], "s", flush=True)
+            if not args.arm_once:
+                return 0
+            rows = collect(
+                bus,
+                old,
+                start,
+                plan,
+                clearance,
+                recovery,
+                events,
+                transition,
+                command_hz=RATE,
+                command_source=live_guard(info),
+                max_goal_step=7,
+                check_passive_pose=lambda q: check_drift(start, q),
+                single_preflight=True,
+            )
+            err = [int(rows[i]["q"] - start[i]) for i in range(12, 16)]
+            z.require(
+                max(map(abs, err)) <= 12 and all(rows[i]["goal"] == start[i] for i in range(12, 16)),
+                ("thumb return", err),
+            )
+            events.append({"event": "complete", "thumb_error": err})
+            print("complete", err, flush=True)
+            return 0
+        except (Exception, KeyboardInterrupt) as exc:  # noqa: BLE001 - preserve capture on bus failures
+            z.report_failure(events, exc)
+            return 1
+        finally:
+            if bus.p.is_open:
+                bus.p.closePort()
+            for event in events:
+                print(json.dumps(event, allow_nan=False), file=out)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

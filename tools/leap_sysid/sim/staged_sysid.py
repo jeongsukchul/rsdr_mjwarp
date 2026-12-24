@@ -109,7 +109,7 @@ def predict_preparation(model, start, zero, scale, commands, clearance=None, com
 
 
 def collect(bus, old, start, commands, clearance, recovery, events, transition=None, command_hz=COMMAND_HZ,
-            command_source=None, max_goal_step=None, check_passive_pose=None):
+            command_source=None, max_goal_step=None, check_passive_pose=None, single_preflight=False):
     prev = None
     begin = z.clock()
     offset = HZ // command_hz
@@ -146,7 +146,13 @@ def collect(bus, old, start, commands, clearance, recovery, events, transition=N
         bus.sync_set(address, size, values)
         z.require((z.clock()-t)*1000 < z.STOP.max_transaction_ms, "write deadline")
 
-    for _ in range(z.STOP.rest_samples):
+    if single_preflight:
+        # scan() already checked the idle registers. Share it across startup checks.
+        z.require(max_goal_step == 7 and check_passive_pose is not None and
+                  isinstance(recovery, RecoveryGuard), "missing passive envelope or slew guard")
+        for row in old:
+            z.check_rest(row, row["q"], z.FULL)
+    for _ in range(0 if single_preflight else z.STOP.rest_samples):
         t = z.clock()
         rows = sample("rest", last_goal)
         z.require(all(abs(r["q"]-q) <= 2 for r,q in zip(rows,last_goal,strict=True)),
@@ -158,13 +164,20 @@ def collect(bus, old, start, commands, clearance, recovery, events, transition=N
     try:
         for address, size, key, value in z.SETTINGS:
             send(address, size, [value]*16)
+            if single_preflight:
+                # validate_all(preload) checks every setting in one synchronized frame.
+                continue
             readback = bus.sync_rows()
             z.require(all(r["torque"] == r["hw"] == 0 and r[key] == value for r in readback),
                       ("setup readback", key))
         prev = None
         rows = sample("preload", last_goal)
-        z.require(all(abs(r["q"]-q) <= 2 for r,q in zip(rows,last_goal,strict=True)),
-                  "starting pose changed before torque enable")
+        if single_preflight:
+            # First slew step and enable readback use the actual, still unpowered position.
+            last_goal = [r["q"] for r in rows]
+        else:
+            z.require(all(abs(r["q"]-q) <= 2 for r,q in zip(rows,last_goal,strict=True)),
+                      "starting pose changed before torque enable")
         enabled = z.clock()
         send(64, 1, [1]*16)
         rows = sample("enabled", last_goal, initial=last_goal)
