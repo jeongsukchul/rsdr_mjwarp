@@ -101,9 +101,57 @@ def select(model, bank):
                 task_percentiles_rad=[p01.tolist(), median.tolist(), p99.tolist()])
 
 
+def thumb_return(retreat, last, thumb, scale, travel_rate, command_hz):
+    """Return the thumb to the pre-PD reading. Keep the other fingers' planned retreat."""
+    target = np.asarray(thumb, dtype=int)
+    z.require(target.shape == (4,), "expected initial thumb positions for IDs 12-15")
+    # Start from the last excitation command, including any residual sine offset.
+    first = retreat[-1].copy()
+    first[12] = last[12]
+    first[13:] = target[1:]
+    per_tick = scale * command_hz / travel_rate
+    n = max(len(retreat)-1, math.ceil(max(abs(first[13:] - last[13:])) * per_tick))
+    route = np.repeat(first[None], n + 1, axis=0)
+    route[:len(retreat), :12] = retreat[:, :12]
+    route[:, 13:] = np.rint(np.linspace(last[13:], first[13:], n + 1))
+    # Keep PD active while ID 13 settles, before allowing the base to move.
+    wait = np.repeat(first[None], command_hz, axis=0)
+    end = first.copy()
+    end[12] = target[0]
+    steps = math.ceil(abs(end[12] - first[12]) * per_tick)
+    base = np.rint(np.linspace(first, end, steps + 1)[1:]).astype(int)
+    return np.concatenate((route, wait, base)), len(route) + len(wait)
+
+
+def ordered_return_guard(design_info):
+    """Called by collect before clipping and sending each synchronized goal."""
+    begin = design_info["thumb_return_frame"]
+    gate = design_info["id12_return_frame"]
+    target = design_info["last_goal_ticks"][13]
+
+    def check(index, rows, last_goal, requested, events):
+        if begin <= index < gate:
+            # collect clips to measured +/-97. Never let that move ID 12 early.
+            z.require(requested[12] == last_goal[12] and abs(rows[12]["q"] - last_goal[12]) <= 97,
+                      "cannot keep ID 12 fixed during ID 13 return")
+        elif index >= gate:
+            axial = rows[13]
+            z.require(last_goal[13] == axial["goal"] == target
+                      and abs(axial["traj"] - target) <= 2
+                      and abs(axial["q"] - target) <= 12,
+                      ("ID 13 not at return position, blocking ID 12", target,
+                       axial["goal"], axial["traj"], axial["q"]))
+            if index == gate:
+                events.append(dict(event="thumb_axial_return", frame=index, target=target,
+                                   measured=axial["q"], trajectory=axial["traj"]))
+        return requested
+
+    return check
+
+
 def design(start, center, scale, prior_amplitudes=None, alternate=False, return_fraction=0,
            large=False, phase_seed=None, extended=False, adaptive=None, command_hz=COMMAND_HZ,
-           hold_seconds=2):
+           hold_seconds=2, initial_thumb=None):
     large = large or extended or adaptive is not None
     replay = adaptive is not None and "offsets_ticks" in adaptive
     if replay:
@@ -163,7 +211,10 @@ def design(start, center, scale, prior_amplitudes=None, alternate=False, return_
     dwell = np.repeat(center[None, :], command_hz * hold_seconds, axis=0)
     finish = round(return_fraction * travel_frames)
     retreat = approach[finish:][::-1]
-    if finish:
+    if initial_thumb is not None:
+        retreat, gate = thumb_return(retreat, center + offsets[-1], initial_thumb,
+                                     scale, travel_rate, command_hz)
+    elif finish:
         # A torque-off CMC can relax before the axial joint follows. Return the
         # axial joint first while the hand is still partially closed.
         release = retreat[-1].copy()
@@ -184,6 +235,10 @@ def design(start, center, scale, prior_amplitudes=None, alternate=False, return_
                     hold_seconds=hold_seconds,
                     excitation_start_s=20 + (len(approach) + len(dwell)) / command_hz,
                     excitation_seconds=seconds)
+    if initial_thumb is not None:
+        # collect indexes the full plan, including the 20-second preparation.
+        metadata["thumb_return_frame"] = 20 * command_hz + len(approach) + len(dwell) + len(offsets)
+        metadata["id12_return_frame"] = metadata["thumb_return_frame"] + gate
     if replay:
         metadata["replay"] = {k: adaptive[k] for k in ("source_seed", "source_sha256", "windows",
                                                        "commanded_spectrum", "scale_factor")}
@@ -309,7 +364,12 @@ def run_trial(args, model, model_hash):
                                            return_fraction=args.return_fraction, large=args.large_excitation,
                                            phase_seed=args.phase_seed, extended=args.extended_excitation,
                                            adaptive=adaptive, command_hz=command_hz,
-                                           hold_seconds=args.hold_seconds)
+                                           hold_seconds=args.hold_seconds, initial_thumb=start[12:])
+            z.require(np.array_equal(commands[-1, 12:], start[12:]),
+                      "thumb return must end at the pre-PD readings")
+            z.require(np.all((commands[:, 12:] - zero[12:]) * scale >= model.jnt_range[12:, 0])
+                      and np.all((commands[:, 12:] - zero[12:]) * scale <= model.jnt_range[12:, 1]),
+                      "thumb path outside joint limits")
             nominal = screen_motion(model, prepared, commands, zero, scale, command_hz=command_hz)
             fitted_profile = screen_motion(model, prepared, commands, zero, scale, profile_rate,
                                            command_hz=command_hz)
@@ -323,7 +383,13 @@ def run_trial(args, model, model_hash):
             if args.arm:
                 _, bounds = limits_for(old)
                 rows = collect(bus, old, start, [*setup, *commands], clearance, recovery, events,
-                               (prepared, StrictGuard(bounds)), command_hz=command_hz)
+                               (prepared, StrictGuard(bounds)), command_hz=command_hz,
+                               command_source=ordered_return_guard(design_info))
+                # collect has already shut down. Check the last powered sample, not the relaxed hand.
+                errors = [rows[i]["q"] - int(start[i]) for i in range(12, 16)]
+                events.append(dict(event="thumb_return", error_ticks=errors))
+                z.require(all(rows[i]["goal"] == start[i] for i in range(12, 16))
+                          and max(map(abs, errors)) <= 12, ("thumb return incomplete", errors))
                 events.append(dict(event="complete", rows=rows))
             return 0
         except (Exception, KeyboardInterrupt) as exc:
@@ -350,7 +416,7 @@ def main():
     parser.add_argument("--alternate", action="store_true",
                         help="Swap adjacent frequencies and change phases for a held-out input")
     parser.add_argument("--return-fraction", type=float, default=0,
-                        help="End partway along the approach, measured from the prepared pose")
+                        help="Partial return for IDs 0-11 only. The thumb returns to its pre-PD readings.")
     parser.add_argument("--hold-seconds", type=int, choices=(2, 10), default=2,
                         help="Hold the screened task pose under PD before starting SysID excitation")
     parser.add_argument("--recover-thumb", action="store_true",
