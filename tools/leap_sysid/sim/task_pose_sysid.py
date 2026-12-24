@@ -282,6 +282,51 @@ def screen_motion(model, start, commands, zero, scale, profile_rate=None, comman
                 max_speed_raw_equivalent=max_velocity)
 
 
+MAX_PASSIVE_DRIFT_TICKS = 50
+MAX_RESCREENS = 2
+
+
+class RescreenPose(RuntimeError):
+    """The arm is still off, but the plan was computed for a different posture."""
+
+
+def screen_from_passive_pose(bus, attempt, events):
+    """Rebuild the entire trial on passive drift, never retry a powered run."""
+    old = bus.scan()
+    origin = np.array([r["q"] for r in old])
+    checks = []
+
+    def check_range(q):
+        delta = int(np.max(np.abs(q - origin)))
+        z.require(delta <= MAX_PASSIVE_DRIFT_TICKS, ("passive drift exceeds limit", delta))
+
+    for retry in range(MAX_RESCREENS + 1):
+        start = np.array([r["q"] for r in old])
+        check_range(start)
+
+        def check_passive_pose(q):
+            measured = np.asarray(q)
+            check_range(measured)
+            if np.max(np.abs(measured - start)) > 2:
+                raise RescreenPose("passive pose changed since simulation")
+
+        try:
+            return attempt(old, start, check_passive_pose, checks)
+        except RescreenPose:
+            if retry == MAX_RESCREENS or any(e["event"] == "enabled" for e in events):
+                raise
+            # On a preload change collect must finish RAM restoration before re-scanning.
+            if any(e["event"] == "preload" for e in events):
+                z.require(events[-1].get("restored") is True, "unverified preload cleanup")
+            moved = next(e for e in reversed(events) if e["event"] in ("rest", "preload"))
+            checks.append(dict(stage=moved["event"], screened=start.tolist(),
+                               observed=[r["q"] for r in moved["rows"]]))
+            print("Passive pose changed. Re-screening with torque off.", flush=True)
+            old = bus.scan()
+            # Keep one pre header for the existing capture readers.
+            events.clear()
+
+
 def run_trial(args, model, model_hash):
     plan = json.loads(args.plan.read_text())
     cfg = json.loads((ROOT / "tools/leap_sysid/model_joint_limits.json").read_text())
@@ -311,10 +356,7 @@ def run_trial(args, model, model_hash):
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, signal.default_int_handler)
     with args.out.open("x") as out:
-        try:
-            bus.open()
-            old = bus.scan()
-            start = np.asarray([row["q"] for row in old])
+        def attempt(old, start, check_passive_pose, checks):
             zero = np.asarray([z.zero(i, int(q)) for i, q in enumerate(start)])
             scale = math.tau / cfg["ticks_per_turn"]
             floor = zero + np.ceil((model.jnt_range[:, 0] + .05) / scale)
@@ -378,13 +420,14 @@ def run_trial(args, model, model_hash):
                         profile_acceleration_raw=profile_acceleration, simulated_profile_rate_rad_s=profile_rate)
             events.append(dict(event="pre", rows=old, model_hash=model_hash, simulation=info,
                                command_hz=command_hz, guard_hz=HZ, task_anchor=args.anchor,
-                               reversed_id14=True))
+                               reversed_id14=True, passive_rescreens=list(checks)))
             print(json.dumps(info), flush=True)
             if args.arm:
                 _, bounds = limits_for(old)
                 rows = collect(bus, old, start, [*setup, *commands], clearance, recovery, events,
                                (prepared, StrictGuard(bounds)), command_hz=command_hz,
-                               command_source=ordered_return_guard(design_info))
+                               command_source=ordered_return_guard(design_info),
+                               check_passive_pose=check_passive_pose)
                 # collect has already shut down. Check the last powered sample, not the relaxed hand.
                 errors = [rows[i]["q"] - int(start[i]) for i in range(12, 16)]
                 events.append(dict(event="thumb_return", error_ticks=errors))
@@ -392,6 +435,10 @@ def run_trial(args, model, model_hash):
                           and max(map(abs, errors)) <= 12, ("thumb return incomplete", errors))
                 events.append(dict(event="complete", rows=rows))
             return 0
+
+        try:
+            bus.open()
+            return screen_from_passive_pose(bus, attempt, events)
         except (Exception, KeyboardInterrupt) as exc:
             z.report_failure(events, exc)
             return 1

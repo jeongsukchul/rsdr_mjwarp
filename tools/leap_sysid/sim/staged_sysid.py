@@ -109,7 +109,7 @@ def predict_preparation(model, start, zero, scale, commands, clearance=None, com
 
 
 def collect(bus, old, start, commands, clearance, recovery, events, transition=None, command_hz=COMMAND_HZ,
-            command_source=None, max_goal_step=None):
+            command_source=None, max_goal_step=None, check_passive_pose=None):
     prev = None
     begin = z.clock()
     offset = HZ // command_hz
@@ -129,6 +129,9 @@ def collect(bus, old, start, commands, clearance, recovery, events, transition=N
         z.validate_all(frame, old, goal, prev, z.FULL)
         q = [row["q"] for row in rows]
         frame["clearance_m"] = clearance.require_clear(q, floor)
+        if check_passive_pose is not None and stage in ("rest", "preload"):
+            # A changed passive pose needs a new recovery envelope before enabling torque.
+            check_passive_pose(q)
         if frame["clearance_m"] >= MARGIN + 0.0001:
             floor = MARGIN
         if isinstance(recovery, RecoveryGuard):

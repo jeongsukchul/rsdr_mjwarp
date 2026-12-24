@@ -7,8 +7,75 @@ from unittest.mock import patch
 import numpy as np
 
 import staged_sysid
-from task_pose_sysid import RecoveryGuard, collect, design, ordered_return_guard
+from task_pose_sysid import (
+    RecoveryGuard, RescreenPose, collect, design, ordered_return_guard, screen_from_passive_pose,
+)
 from test_zero_hold import Group
+
+
+class Clear:
+    def preparation_margin(self, start):
+        return .005
+
+    def require_clear(self, q, floor):
+        return .010
+
+
+class PassivePoseTest(unittest.TestCase):
+    def trial(self, shifts, preload=False):
+        bus = self.bus = Group()
+        self.starts, self.events = [], []
+
+        def attempt(old, start, check, checks):
+            self.starts.append(int(start[12]))
+            self.events.append(dict(event="pre", passive_rescreens=list(checks)))
+            step = shifts[len(self.starts)-1]
+
+            def move():
+                for key in ("q", "goal", "traj"):
+                    bus.rows[12][key] += step
+
+            if preload:
+                def inject(address, values):
+                    if address == 98 and values[0] != 0:
+                        move()
+                bus.inject = inject
+            else:
+                move()
+            return collect(bus, old, start, [start], Clear(), RecoveryGuard(old, start.tolist()),
+                           self.events, check_passive_pose=check)
+
+        with (patch.object(staged_sysid.z, "clock", lambda: bus.t),
+              patch.object(staged_sysid.time, "sleep", bus.sleep)):
+            return screen_from_passive_pose(bus, attempt, self.events)
+
+    def test_rescreen_updates_target_before_only_enable(self):
+        for delta, preload in [(3, False), (50, False), (-50, True)]:
+            with self.subTest(delta=delta):
+                result = self.trial([delta, 0], preload)
+                self.assertEqual(self.starts, [2048, 2048+delta])
+                self.assertEqual(result[12]["goal"], 2048+delta)
+                self.assertEqual(len(self.events[0]["passive_rescreens"]), 1)
+                self.assertEqual(self.bus.writes.count((64, [1]*16)), 1)
+                self.assertTrue(self.events[-1]["restored"])
+
+    def test_drift_cap_is_cumulative_and_retries_are_bounded(self):
+        for shifts in ([51], [-51], [30, 21], [3, 3, 3]):
+            with self.subTest(shifts=shifts):
+                with self.assertRaisesRegex(RuntimeError, "passive drift|passive pose"):
+                    self.trial(shifts)
+                self.assertFalse(self.bus.writes)
+
+    def test_no_retry_after_enable(self):
+        events = []
+
+        def attempt(*args):
+            events.append(dict(event="enabled"))
+            raise RescreenPose()
+
+        with self.assertRaises(RescreenPose):
+            screen_from_passive_pose(Group(), attempt, events)
+        self.assertEqual(len(events), 1)
 
 
 class ThumbReturnTest(unittest.TestCase):
@@ -31,13 +98,6 @@ class ThumbReturnTest(unittest.TestCase):
             self.assertTrue(np.any(cmd[gate:, 12] != cmd[begin-1, 12]))
 
     def test_feedback_blocks_base_on_stuck_axis_and_shuts_down(self):
-        class Clear:
-            def preparation_margin(self, start):
-                return .005
-
-            def require_clear(self, q, floor):
-                return .010
-
         for stuck in (False, True):
             bus = Group()
             old = bus.scan()
